@@ -8,6 +8,7 @@ import { validarCPF } from "../../../utils/validarCPF";
 import { isTelefoneValido, limparNome, maskCPF, maskDataBR, maskTelefone } from "@/lib/masks";
 import LegadoNav, { LEGADO_NAV_ESPACO } from "@/components/legado/LegadoNav";
 import { isValidDateBR } from '../../../utils/formatDateToBR';
+import { mensagemErro } from "@/lib/erros";
 
 export default function NovoDependentePage() {
     const navigate = useNavigate();
@@ -31,7 +32,7 @@ export default function NovoDependentePage() {
             });
 
         if (error) {
-            setAlerta("Erro ao enviar imagem: " + error.message);
+            setAlerta("Erro ao enviar imagem: " + mensagemErro(error));
             return null;
         }
         // Pega URL pública
@@ -119,7 +120,7 @@ export default function NovoDependentePage() {
             .single();
 
         if (insertError || !dependenteResult) {
-            setAlerta(insertError?.message || "Erro ao cadastrar dependente.");
+            setAlerta(mensagemErro(insertError, "Erro ao cadastrar dependente."));
             setLoading(false);
             return;
         }

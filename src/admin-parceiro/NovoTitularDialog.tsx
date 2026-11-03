@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Loader2, Upload, Eye, EyeOff } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import { criarOuRetomarContaAuth } from "@/lib/cadastroAuth";
 
 interface NovoTitularDialogProps {
     open: boolean;
@@ -58,14 +59,8 @@ export default function NovoTitularDialog({ open, onClose, refresh, parceiroId }
 
         try {
             // 1. Criar usuário no Auth
-            const { data: authData, error: authError } = await supabase.auth.signUp({
-                email,
-                password: senha,
-                options: { data: { full_name: nome } }
-            });
-
-            if (authError) throw authError;
-            const authId = authData.user?.id;
+            // Retoma a conta se uma tentativa anterior parou no meio (ver lib/cadastroAuth.ts)
+            const authId = await criarOuRetomarContaAuth(email.trim(), senha, nome);
 
             // 2. Upload da Foto
             let fotoUrl = null;

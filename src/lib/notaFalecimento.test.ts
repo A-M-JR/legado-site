@@ -7,6 +7,7 @@ import {
   linkAgenda,
   linkCompartilhamento,
   linkCoroaFlores,
+  localSemViuva,
   mensagemWhatsApp,
   numeroWhatsApp,
   slugNome,
@@ -68,5 +69,13 @@ describe('linkAgenda', () => {
     const url = new URL(linkAgenda({ tipo: 'Missa de 7º dia', local: 'Igreja', data: '2026-10-03' }, 'Sérgio')!);
     expect(url.searchParams.get('dates')).toBe('20261003/20261004');
     expect(linkAgenda({ tipo: 'Velório', local: 'X' }, 'Sérgio')).toBeNull();
+  });
+});
+
+describe('localSemViuva', () => {
+  it('prende a última palavra à anterior', () => {
+    expect(localSemViuva('Capela - Capanema PR ')).toBe('Capela - Capanema PR');
+    expect(localSemViuva('Capela')).toBe('Capela');
+    expect(localSemViuva(undefined)).toBe('');
   });
 });

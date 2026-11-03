@@ -188,14 +188,24 @@ const h = (type: string, style: Record<string, unknown>, ...children: (El | stri
 });
 const img = (src: string, style: Record<string, unknown>): El => ({ type: "img", props: { src, style } });
 
+/** Corta em palavra inteira e põe "…": frases antigas (antes do limite do editor) podem ser longas. */
+function encurtar(texto: string, max: number): string {
+    const limpo = texto.replace(/\s+/g, " ").trim();
+    if (limpo.length <= max) return limpo;
+    return limpo.slice(0, max).replace(/\s+\S*$/, "").replace(/[\s,.;:–-]+$/, "") + "…";
+}
+
 function desenhar(pessoa: Homenageado | null, nota: Nota | null, foto: string | null): El {
     const nome = pessoa?.nome || "Homenagem";
     const falecido = !!pessoa?.falecido;
     const nasc = formatBR(pessoa?.data_nascimento);
     const fal = falecido ? formatBR(pessoa?.data_falecimento) : "";
-    const frase = nota?.frase || "Viverá para sempre em nossos corações.";
+    const frase = encurtar(nota?.frase || "Viverá para sempre em nossos corações.", 120);
     const velorio = falecido ? nota?.cerimonias.find((c) => c.tipo === "Velório") ?? nota?.cerimonias[0] : undefined;
-    const tamanhoNome = nome.length <= 16 ? 72 : nome.length <= 24 ? 60 : nome.length <= 34 ? 50 : 42;
+    const dataVelorio = velorio ? [formatBR(velorio.data), velorio.hora ? `${velorio.hora}h` : ""].filter(Boolean).join(" · ") : "";
+    // Com velório o card fica mais alto: nome e frase encolhem para sobrar espaço acima do rodapé.
+    const tamanhoNome = (nome.length <= 16 ? 72 : nome.length <= 24 ? 60 : nome.length <= 34 ? 50 : 42) - (velorio?.local ? 8 : 0);
+    const tamanhoFrase = velorio?.local || frase.length > 80 ? 26 : 30;
     const COROA = 420;
     const FOTO = 300;
 
@@ -248,7 +258,8 @@ function desenhar(pessoa: Homenageado | null, nota: Nota | null, foto: string | 
             // Texto
             h(
                 "div",
-                { display: "flex", flexDirection: "column", flex: 1, minWidth: 0 },
+                // paddingBottom reserva a faixa do rodapé "Instituto Legado e Conforto".
+                { display: "flex", flexDirection: "column", flex: 1, minWidth: 0, paddingBottom: 34 },
                 h(
                     "div",
                     { fontSize: 22, fontWeight: 700, letterSpacing: 5, color: COR.dourado },
@@ -264,17 +275,21 @@ function desenhar(pessoa: Homenageado | null, nota: Nota | null, foto: string | 
                       )
                     : null,
                 h("div", { width: 140, height: 2, background: COR.dourado, opacity: 0.6, marginTop: 26 }),
-                h("div", { marginTop: 24, fontSize: 30, fontStyle: "italic", lineHeight: 1.4, color: COR.texto }, `“${frase}”`),
+                h("div", { marginTop: 22, fontSize: tamanhoFrase, fontStyle: "italic", lineHeight: 1.35, color: COR.texto }, `“${frase}”`),
                 velorio?.local
                     ? h(
                           "div",
-                          { display: "flex", flexDirection: "column", marginTop: 26 },
+                          { display: "flex", flexDirection: "column", marginTop: 24 },
                           h("div", { fontSize: 18, fontWeight: 700, letterSpacing: 3, color: COR.dourado }, (velorio.tipo || "Cerimônia").toUpperCase()),
+                          // Local e data/hora em linhas separadas: locais longos ("Cap. Mortuária ... - Capanema PR")
+                          // quebravam junto com a data e invadiam o rodapé.
                           h(
                               "div",
-                              { marginTop: 6, fontSize: 26, fontWeight: 700, color: COR.titulo },
-                              [velorio.local, formatBR(velorio.data), velorio.hora ? `${velorio.hora}h` : ""].filter(Boolean).join(" · ")
-                          )
+                              { marginTop: 6, fontSize: velorio.local.length <= 36 ? 26 : 22, fontWeight: 700, lineHeight: 1.25, color: COR.titulo },
+                              // Espaço inseparável antes da última palavra: "PR" não fica sozinho na linha.
+                              encurtar(velorio.local, 80).replace(/ (\S+)$/, "\u00a0$1")
+                          ),
+                          dataVelorio ? h("div", { marginTop: 4, fontSize: 22, color: COR.texto }, dataVelorio) : null
                       )
                     : null
             ),

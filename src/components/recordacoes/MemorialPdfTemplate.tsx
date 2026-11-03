@@ -3,7 +3,7 @@ import { QRCodeCanvas } from "qrcode.react";
 import { User } from "lucide-react";
 import logoVerde from "@/assets/Legado - Verde.png";
 import { COR, Coroa, Divisor, Raminho } from "./Ornamentos";
-import { FRASES_SUGERIDAS, dataBR, type Homenageado, type NotaFalecimento } from "@/lib/notaFalecimento";
+import { FRASES_SUGERIDAS, dataBR, localSemViuva, type Homenageado, type NotaFalecimento } from "@/lib/notaFalecimento";
 
 // Template A4 (794×1123 a 96dpi) convertido em PNG → PDF por html-to-image + jsPDF.
 // Usa estilos inline para o resultado não depender do CSS da página.
@@ -116,7 +116,7 @@ const MemorialPdfTemplate = forwardRef<HTMLDivElement, Props>(function MemorialP
                             {cerimonias.map((c, i) => (
                                 <div key={i} style={{ background: "#ffffff", border: `1px solid ${COR.moldura}`, borderRadius: "18px", padding: "14px 18px", textAlign: "center" }}>
                                     <p style={{ margin: 0, fontSize: "13px", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: COR.dourado }}>{c.tipo}</p>
-                                    <p style={{ margin: "4px 0 0", fontSize: "19px", fontWeight: 700, color: COR.titulo }}>{c.local}</p>
+                                    <p style={{ margin: "4px 0 0", fontSize: "19px", fontWeight: 700, lineHeight: 1.3, color: COR.titulo }}>{localSemViuva(c.local)}</p>
                                     {(c.data || c.hora) && (
                                         <p style={{ margin: "4px 0 0", fontSize: "15px" }}>
                                             {[dataBR(c.data), c.hora && `${c.hora}h`].filter(Boolean).join(" · ")}

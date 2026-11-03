@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { QRCodeCanvas } from "qrcode.react";
 import MemorialPdfTemplate from "@/components/recordacoes/MemorialPdfTemplate";
+import { cssFontesImagem } from "@/lib/fontesImagem";
 import { Divisor } from "@/components/recordacoes/Ornamentos";
 import LegadoNav, { LEGADO_NAV_ESPACO } from "@/components/legado/LegadoNav";
 import { temaMemorial } from "@/lib/legadoTema";
@@ -197,16 +198,20 @@ export default function RecordacoesListPage({
             // Pequeno delay para garantir renderização do QR
             await new Promise(resolve => setTimeout(resolve, 800));
             
-            const [{ toPng }, { jsPDF }] = await Promise.all([
+            const [{ toPng }, { jsPDF }, fontEmbedCSS] = await Promise.all([
                 import('html-to-image'),
                 import('jspdf'),
+                cssFontesImagem(),
+                document.fonts.ready,
             ]);
 
-            const dataUrl = await toPng(pdfRef.current, { 
+            const dataUrl = await toPng(pdfRef.current, {
                 quality: 1,
                 pixelRatio: 2, // Aumenta qualidade
                 cacheBust: true,
-                backgroundColor: '#ffffff'
+                backgroundColor: '#ffffff',
+                // Lora embutida: sem ela o texto quebra diferente e se sobrepõe (ver lib/fontesImagem.ts)
+                ...(fontEmbedCSS ? { fontEmbedCSS } : {}),
             });
             
             const pdf = new jsPDF('p', 'mm', 'a4');

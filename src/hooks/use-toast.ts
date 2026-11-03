@@ -7,6 +7,7 @@ import type {
   ToastActionElement,
   ToastProps,
 } from "@/components/ui/toast"
+import { traduzirErro } from "@/lib/erros"
 
 const TOAST_LIMIT = 1
 const TOAST_REMOVE_DELAY = 1000000
@@ -144,6 +145,8 @@ type Toast = Omit<ToasterToast, "id">
 
 function toast({ ...props }: Toast) {
   const id = genId()
+  // Muitas telas passam error.message direto: traduz o que vier em inglês do Supabase.
+  if (typeof props.description === "string") props.description = traduzirErro(props.description)
 
   const update = (props: ToasterToast) =>
     dispatch({

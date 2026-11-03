@@ -8,6 +8,7 @@ import { dataBRParaISO, dataISOParaBR, isTelefoneValido, limparNome, maskCPF, ma
 import { ArrowLeft, KeyRound, Eye, EyeOff, Camera, Image as ImageIcon, CheckCircle, Loader2 } from "lucide-react";
 import LegadoNav, { LEGADO_NAV_ESPACO } from "@/components/legado/LegadoNav";
 import "@/styles/legado-app.css";
+import { mensagemErro } from "@/lib/erros";
 
 export default function EditarTitularPage() {
     const { id } = useParams();
@@ -141,7 +142,7 @@ export default function EditarTitularPage() {
             setAlerta("Dados atualizados com sucesso.");
             setTimeout(() => navigate(-1), 1200);
         } catch (error: any) {
-            setAlerta("Erro ao salvar dados: " + (error?.message || "tente novamente"));
+            setAlerta("Erro ao salvar dados: " + mensagemErro(error, "tente novamente"));
         } finally {
             setLoading(false);
         }
@@ -164,7 +165,7 @@ export default function EditarTitularPage() {
         }
         const { error } = await supabase.auth.updateUser({ password: novaSenha });
         if (error) {
-            setAlerta("Erro ao alterar senha: " + error.message);
+            setAlerta("Erro ao alterar senha: " + mensagemErro(error));
         } else {
             setAlerta("Senha alterada com sucesso.");
             setShowSenhaModal(false);

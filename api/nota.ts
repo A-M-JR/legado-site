@@ -118,6 +118,32 @@ function renderHtml(targetUrl: string, title: string, description: string, image
 </html>`;
 }
 
+function renderNaoEncontrada(): string {
+    return `<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Homenagem não encontrada — Instituto Legado e Conforto</title>
+<meta name="robots" content="noindex" />
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;background:#f6f1e8;font-family:Georgia,serif;color:#4a5d54;text-align:center}
+main{max-width:420px;background:#fdfaf5;border:1.5px solid #e8dcc6;border-radius:24px;padding:32px 24px}
+h1{margin:0 0 12px;font-size:22px;color:#2f6b5c}
+p{margin:0 0 20px;line-height:1.5}
+a{display:inline-block;background:#2f6b5c;color:#fff;text-decoration:none;font-family:system-ui,sans-serif;font-weight:700;padding:12px 20px;border-radius:14px}
+</style>
+</head>
+<body>
+<main>
+<h1>Homenagem não encontrada</h1>
+<p>O link pode estar incompleto (às vezes o WhatsApp corta o final) ou a homenagem foi removida. Confira com quem enviou o link.</p>
+<a href="${SITE_URL}">Ir para o Instituto Legado e Conforto</a>
+</main>
+</body>
+</html>`;
+}
+
 /**
  * Aceita o UUID inteiro ou o link curto "nome-da-pessoa-69675667" (8 primeiros hex do id).
  * O prefixo vira um intervalo de UUIDs (uuid compara na mesma ordem do texto hex), então não
@@ -144,7 +170,11 @@ export async function GET(request: Request): Promise<Response> {
     const parametro = new URL(request.url).searchParams.get("id")?.trim() ?? "";
     const id = await resolverId(parametro).catch(() => null);
     if (!id) {
-        return Response.redirect(SITE_URL, 302);
+        // Antes ia para a home sem explicação; quem recebeu um link quebrado achava que o site estava errado.
+        return new Response(renderNaoEncontrada(), {
+            status: 404,
+            headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, s-maxage=60" },
+        });
     }
 
     const [pessoa, nota] = await Promise.all([

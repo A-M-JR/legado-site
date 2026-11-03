@@ -18,7 +18,18 @@ import {
 } from "@/lib/notaFalecimento";
 
 const MAX_CERIMONIAS = 6;
-const MAX_FRASE = 300;
+// Limites pensados no espaço do PDF A4 e do card do WhatsApp (api/og.ts).
+const MAX_FRASE = 160;
+const MAX_LOCAL = 80;
+const MAX_ENDERECO = 150;
+
+function Contador({ atual, max }: { atual: number; max: number }) {
+    return (
+        <p className={`text-xs text-right mt-1 ${atual >= max ? "text-red-600 font-semibold" : "text-tema-suave"}`}>
+            {atual}/{max}
+        </p>
+    );
+}
 
 const cerimoniaVazia = (tipo: string): Cerimonia => ({ tipo, local: "", endereco: "", data: "", hora: "" });
 
@@ -161,6 +172,7 @@ export default function EditarNotaFalecimentoPage() {
                             maxLength={MAX_FRASE}
                             onChange={(e) => setFrase(e.target.value)}
                         />
+                        <Contador atual={frase.length} max={MAX_FRASE} />
                         <p className="text-xs font-semibold text-tema-suave mt-3 mb-2">Sugestões — toque para usar</p>
                         <div className="flex flex-wrap gap-2">
                             {FRASES_SUGERIDAS.map((f) => (
@@ -232,9 +244,10 @@ export default function EditarNotaFalecimentoPage() {
                                 className="legado-input text-base"
                                 placeholder="Ex.: Cemitério da Paz"
                                 value={c.local}
-                                maxLength={120}
+                                maxLength={MAX_LOCAL}
                                 onChange={(e) => atualizarCerimonia(i, "local", e.target.value)}
                             />
+                            <Contador atual={c.local.length} max={MAX_LOCAL} />
                         </div>
                         <div>
                             <label className="legado-form-label text-base">Endereço</label>
@@ -242,9 +255,10 @@ export default function EditarNotaFalecimentoPage() {
                                 className="legado-input text-base"
                                 placeholder="Rua, número, bairro - cidade / UF"
                                 value={c.endereco ?? ""}
-                                maxLength={200}
+                                maxLength={MAX_ENDERECO}
                                 onChange={(e) => atualizarCerimonia(i, "endereco", e.target.value)}
                             />
+                            <Contador atual={(c.endereco ?? "").length} max={MAX_ENDERECO} />
                         </div>
                         <div className="grid grid-cols-2 gap-3">
                             <div>

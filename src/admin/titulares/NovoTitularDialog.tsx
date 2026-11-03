@@ -17,6 +17,7 @@ import { Separator } from "@/components/ui/separator";
 import { Loader2, Upload, X, Eye, EyeOff } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { Checkbox } from "@/components/ui/checkbox";
+import { criarOuRetomarContaAuth } from "@/lib/cadastroAuth";
 
 interface NovoTitularDialogProps {
     open: boolean;
@@ -140,16 +141,6 @@ export default function NovoTitularDialog({ open, onClose, refresh }: NovoTitula
         return true;
     }
 
-    function traduzirErro(mensagem: string) {
-        const erros: Record<string, string> = {
-            "User already registered":
-                "Este e-mail já existe na autenticação. Use outro e-mail ou remova o cadastro incompleto no painel do Supabase.",
-            "A user with this email address has already been registered":
-                "Este e-mail já existe na autenticação. Use outro e-mail ou remova o cadastro incompleto no painel do Supabase.",
-        };
-        return erros[mensagem] ?? mensagem;
-    }
-
     async function verificarDuplicados() {
         const emailNorm = email.trim().toLowerCase();
         const cpfLimpo = cpf.replace(/\D/g, "");
@@ -172,7 +163,9 @@ export default function NovoTitularDialog({ open, onClose, refresh }: NovoTitula
         const { data: porCpf } = await supabase
             .from("titulares")
             .select("id")
-            .eq("cpf", cpfLimpo)
+            // A base guarda CPF com e sem máscara; checa os dois formatos.
+            .in("cpf", [cpfLimpo, maskCPF(cpfLimpo)])
+            .limit(1)
             .maybeSingle();
 
         if (porCpf) {
@@ -286,15 +279,9 @@ export default function NovoTitularDialog({ open, onClose, refresh }: NovoTitula
         try {
             if (!(await verificarDuplicados())) return;
 
-            const { data: authData, error: authError } = await supabase.auth.signUp({
-                email: email.trim(),
-                password: senha,
-            });
-
-            if (authError) throw new Error(traduzirErro(authError.message));
-            if (!authData.user) throw new Error("Erro ao criar usuário na autenticação");
-
-            await finalizarCadastro(authData.user.id);
+            // Retoma a conta se uma tentativa anterior parou no meio (ver lib/cadastroAuth.ts)
+            const authId = await criarOuRetomarContaAuth(email.trim(), senha);
+            await finalizarCadastro(authId);
         } catch (error: any) {
             toast({
                 title: "Erro ao criar titular",

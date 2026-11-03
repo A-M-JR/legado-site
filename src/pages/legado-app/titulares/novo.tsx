@@ -21,6 +21,8 @@ import {
 import { validarCPF } from "../../../utils/validarCPF";
 import { useToast } from "@/hooks/use-toast";
 import logo from "@/assets/logo-ilc.png";
+import { criarOuRetomarContaAuth } from "@/lib/cadastroAuth";
+import { mensagemErro } from "@/lib/erros";
 
 export default function CadastroTitular() {
     const navigate = useNavigate();
@@ -142,12 +144,14 @@ export default function CadastroTitular() {
         const [d, m, y] = parts;
         const dataNascISO = `${y}-${m}-${d}`;
 
-        const { data, error } = await supabase.auth.signUp({ email, password: senha });
-        if (error || !data.user) {
+        let authId: string;
+        try {
+            authId = await criarOuRetomarContaAuth(email.trim(), senha);
+        } catch (erro) {
             toast({
                 variant: "destructive",
                 title: "Erro ao cadastrar",
-                description: error?.message || "Tente novamente.",
+                description: mensagemErro(erro),
             });
             setLoading(false);
             return;
@@ -157,7 +161,7 @@ export default function CadastroTitular() {
         if (imagem) {
             const { data: upload, error: uploadErr } = await supabase.storage
                 .from("titulares")
-                .upload(`${data.user.id}/perfil.jpg`, imagem, { upsert: true });
+                .upload(`${authId}/perfil.jpg`, imagem, { upsert: true });
 
             if (!uploadErr) {
                 imagem_url = supabase.storage.from("titulares").getPublicUrl(upload.path).data.publicUrl;
@@ -171,7 +175,7 @@ export default function CadastroTitular() {
             data_nascimento: dataNascISO,
             email,
             imagem_url,
-            auth_id: data.user.id,
+            auth_id: authId,
             falecido: false,
         });
 
@@ -181,7 +185,8 @@ export default function CadastroTitular() {
             toast({
                 variant: "destructive",
                 title: "Erro ao cadastrar",
-                description: insertError.message,
+                // A conta de login já existe: tentar de novo com a mesma senha retoma o cadastro.
+                description: `${mensagemErro(insertError)} Corrija e tente de novo com a mesma senha.`,
             });
             return;
         }

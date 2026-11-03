@@ -92,6 +92,11 @@ export function linkCompartilhamento(id: string, nome?: string | null): string {
     return `${SITE_URL}/n/${slug ? `${slug}-` : ""}${codigo}`;
 }
 
+/** Local com espaço inseparável antes da última palavra: "Capanema PR" não deixa o "PR" sozinho na linha. */
+export function localSemViuva(local?: string | null): string {
+    return (local ?? "").trim().replace(/ (\S+)$/, "\u00a0$1");
+}
+
 export function linkMaps(c: Cerimonia): string {
     const query = [c.local, c.endereco].filter(Boolean).join(", ");
     return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;

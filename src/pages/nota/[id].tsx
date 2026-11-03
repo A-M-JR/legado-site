@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
-import { CalendarPlus, Flower2, Loader2, MessageCircleHeart, Navigation, Share2, User } from "lucide-react";
+import { CalendarPlus, Check, Flower2, Link2, Loader2, MessageCircleHeart, Navigation, Share2, User } from "lucide-react";
 import logoVerde from "@/assets/Legado - Verde.png";
 import { COR, Coroa, Divisor, Raminho } from "@/components/recordacoes/Ornamentos";
 import {
@@ -12,6 +12,7 @@ import {
     linkCompartilhamento,
     linkCoroaFlores,
     linkMaps,
+    localSemViuva,
     mensagemWhatsApp,
     type Homenageado,
     type NotaFalecimento,
@@ -29,6 +30,7 @@ export default function NotaFalecimentoPage() {
     const [pessoa, setPessoa] = useState<Homenageado | null>(null);
     const [nota, setNota] = useState<NotaFalecimento | null>(null);
     const [carregando, setCarregando] = useState(true);
+    const [copiado, setCopiado] = useState(false);
 
     useEffect(() => {
         if (!id) return;
@@ -49,12 +51,27 @@ export default function NotaFalecimentoPage() {
     async function compartilhar() {
         if (!pessoa) return;
         const url = linkCompartilhamento(pessoa.id, pessoa.nome);
-        if (navigator.share) {
-            // Share nativo (celular). Se o usuário cancelar, não fazemos nada.
+        // Chrome/Edge no Windows também têm navigator.share, mas abrem o painel do Windows (sem WhatsApp):
+        // só usamos o share nativo em telas de toque; no notebook vai direto para o WhatsApp.
+        if (navigator.share && window.matchMedia("(pointer: coarse)").matches) {
+            // Se o usuário cancelar, não fazemos nada.
             await navigator.share({ title: `Nota de Falecimento - ${pessoa.nome}`, url }).catch(() => undefined);
             return;
         }
         window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(mensagemWhatsApp(pessoa))}`, "_blank");
+    }
+
+    async function copiarLink() {
+        if (!pessoa) return;
+        const url = linkCompartilhamento(pessoa.id, pessoa.nome);
+        try {
+            await navigator.clipboard.writeText(url);
+            setCopiado(true);
+            setTimeout(() => setCopiado(false), 2500);
+        } catch {
+            // Sem permissão de área de transferência (navegador antigo / http): deixa a pessoa copiar à mão.
+            window.prompt("Copie o link da homenagem:", url);
+        }
     }
 
     if (carregando) {
@@ -67,8 +84,14 @@ export default function NotaFalecimentoPage() {
 
     if (!pessoa) {
         return (
-            <div className="min-h-screen flex items-center justify-center px-4" style={{ background: "#f6f1e8" }}>
-                <p className="font-serif font-semibold" style={{ color: COR.titulo }}>Homenagem não encontrada.</p>
+            <div className="min-h-screen flex flex-col items-center justify-center gap-3 px-4 text-center font-serif" style={{ background: "#f6f1e8" }}>
+                <p className="text-xl font-bold" style={{ color: COR.titulo }}>Homenagem não encontrada</p>
+                <p className="max-w-sm" style={{ color: COR.texto }}>
+                    O link pode estar incompleto ou a homenagem foi removida. Confira com quem enviou o link.
+                </p>
+                <a href="/" className="mt-2 font-sans font-semibold underline" style={{ color: COR.titulo }}>
+                    Ir para o Instituto Legado e Conforto
+                </a>
             </div>
         );
     }
@@ -85,7 +108,7 @@ export default function NotaFalecimentoPage() {
         "inline-flex items-center gap-1.5 text-xs font-semibold rounded-full px-3 py-1.5 border bg-white transition hover:brightness-95";
 
     return (
-        <div className="min-h-screen px-3 py-6 sm:px-4 sm:py-10" style={{ background: "#f6f1e8" }}>
+        <div className="min-h-screen px-3 pt-6 pb-24 sm:px-4 sm:pt-10" style={{ background: "#f6f1e8" }}>
             <article
                 className="relative w-full max-w-2xl mx-auto overflow-hidden font-serif rounded-[28px] px-5 pt-6 pb-8 sm:px-10 sm:pt-8 shadow-[0_10px_40px_rgba(140,110,60,0.12)]"
                 style={{ background: COR.fundo, border: `1.5px solid ${COR.moldura}`, color: COR.texto }}
@@ -159,7 +182,7 @@ export default function NotaFalecimentoPage() {
                                     <p className="text-xs font-bold uppercase tracking-[0.12em]" style={{ color: COR.dourado }}>
                                         {c.tipo}
                                     </p>
-                                    <p className="mt-1 text-lg font-bold leading-snug" style={{ color: COR.titulo }}>{c.local}</p>
+                                    <p className="mt-1 text-lg font-bold leading-snug" style={{ color: COR.titulo }}>{localSemViuva(c.local)}</p>
                                     {(data || c.hora) && (
                                         <p className="mt-1 text-[15px]">{[data, c.hora && `${c.hora}h`].filter(Boolean).join(" · ")}</p>
                                     )}
@@ -229,6 +252,19 @@ export default function NotaFalecimentoPage() {
                         )}
                     </div>
                 </section>
+
+                <div className="mt-5 flex justify-center font-sans">
+                    <button
+                        type="button"
+                        onClick={copiarLink}
+                        className={pill}
+                        style={{ borderColor: COR.moldura, color: COR.titulo }}
+                        aria-live="polite"
+                    >
+                        {copiado ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+                        {copiado ? "Link copiado!" : "Copiar link da homenagem"}
+                    </button>
+                </div>
 
                 <p className="mt-6 text-center text-xs tracking-wide" style={{ color: COR.suave }}>
                     Instituto Legado e Conforto · legadoeconforto.com.br

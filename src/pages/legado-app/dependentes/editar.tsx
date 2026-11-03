@@ -9,6 +9,7 @@ import { isValidDateBR } from '../../../utils/formatDateToBR';
 import { ArrowLeft, CheckCircle, Camera, Image as ImageIcon } from "lucide-react";
 import LegadoNav, { LEGADO_NAV_ESPACO } from "@/components/legado/LegadoNav";
 import "@/styles/legado-app.css";
+import { mensagemErro } from "@/lib/erros";
 
 export default function EditarDependentePage() {
     const { id } = useParams();
@@ -142,7 +143,7 @@ export default function EditarDependentePage() {
             setTimeout(() => navigate(-1), 1600);
 
         } catch (error: any) {
-            setAlerta("Erro ao salvar alterações: " + error.message);
+            setAlerta("Erro ao salvar alterações: " + mensagemErro(error));
         } finally {
             setLoading(false);
         }

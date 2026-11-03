@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabaseClient";
 import { getParceiroScope } from "./parceiroScope";
+import { criarOuRetomarContaAuth } from "@/lib/cadastroAuth";
 
 export type MembroEquipe = {
     id: string;
@@ -54,15 +55,8 @@ export const equipeService = {
         } = await supabase.auth.getSession();
 
         try {
-            const { data: authData, error: authError } = await supabase.auth.signUp({
-                email: input.email,
-                password: input.senha,
-                options: { data: { full_name: input.nome } },
-            });
-
-            if (authError) throw new Error(authError.message);
-            const authId = authData.user?.id;
-            if (!authId) throw new Error("Não foi possível criar o acesso.");
+            // Retoma a conta se uma tentativa anterior parou no meio (ver lib/cadastroAuth.ts)
+            const authId = await criarOuRetomarContaAuth(input.email.trim(), input.senha, input.nome);
 
             const { error: vinculoError } = await supabase.from("usuarios_app").insert({
                 auth_id: authId,
