@@ -1,7 +1,7 @@
 // src/pages/legado-app/dependentes/editar.tsx
 
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { supabase } from "../../../lib/supabaseClient";
 import { validarCPF } from "../../../utils/validarCPF";
 import { dataISOParaBR, isTelefoneValido, limparNome, maskCPF, maskDataBR, maskTelefone } from "@/lib/masks";
@@ -10,10 +10,11 @@ import { ArrowLeft, CheckCircle, Camera, Image as ImageIcon } from "lucide-react
 import LegadoNav, { LEGADO_NAV_ESPACO } from "@/components/legado/LegadoNav";
 import "@/styles/legado-app.css";
 import { mensagemErro } from "@/lib/erros";
+import { useVoltar } from "@/hooks/use-voltar";
 
 export default function EditarDependentePage() {
     const { id } = useParams();
-    const navigate = useNavigate();
+    const voltarSeguro = useVoltar();
 
     // Estados dos campos
     const [nome, setNome] = useState("");
@@ -140,7 +141,7 @@ export default function EditarDependentePage() {
             if (updateError) throw updateError;
 
             setAlerta("Dados salvos com sucesso!");
-            setTimeout(() => navigate(-1), 1600);
+            setTimeout(() => voltarSeguro(), 1600);
 
         } catch (error: any) {
             setAlerta("Erro ao salvar alterações: " + mensagemErro(error));
@@ -156,7 +157,7 @@ export default function EditarDependentePage() {
                 {/* Top Bar - Botão Voltar */}
                 <div className="flex items-center justify-between animate-in fade-in slide-in-from-top duration-500">
                     <button 
-                        onClick={() => navigate(-1)}
+                        onClick={() => voltarSeguro()}
                         className="flex items-center gap-1.5 text-tema-titulo font-bold text-sm bg-white/50 backdrop-blur-sm px-3 py-2 rounded-xl hover:bg-white transition-all active:scale-95 shadow-sm"
                     >
                         <ArrowLeft size={18} />

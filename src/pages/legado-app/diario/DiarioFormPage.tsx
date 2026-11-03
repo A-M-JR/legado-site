@@ -5,6 +5,7 @@ import { Save, ArrowLeft } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import LegadoLayout from "@/components/legado/LegadoLayout";
 import "@/styles/legado-app.css";
+import { useVoltar } from "@/hooks/use-voltar";
 
 type FormState = {
     titulo: string;
@@ -25,6 +26,7 @@ export default function DiarioFormPage({
     basePath = "/legado-app/diario",
 }: DiarioFormPageProps) {
     const navigate = useNavigate();
+    const voltarSeguro = useVoltar();
     const location = useLocation();
     const { id } = useParams();
     const [loading, setLoading] = useState(false);
@@ -203,7 +205,7 @@ export default function DiarioFormPage({
 
                         <button
                             className="legado-fab w-full sm:w-40 flex items-center justify-center gap-2"
-                            onClick={() => navigate(-1)}
+                            onClick={() => voltarSeguro()}
                             disabled={loading}
                         >
                             <ArrowLeft size={16} />

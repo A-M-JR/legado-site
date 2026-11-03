@@ -29,6 +29,7 @@ import "@/styles/legado-app.css";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
 import { isVideoMediaUrl } from "@/lib/validation";
 import { buscarNota, linkCompartilhamento, mensagemWhatsApp, type NotaFalecimento } from "@/lib/notaFalecimento";
+import { useVoltar } from "@/hooks/use-voltar";
 
 type Recordacao = {
     id: string;
@@ -62,6 +63,7 @@ export default function RecordacoesListPage({
 }: RecordacoesListPageProps) {
     const { id } = useParams();
     const navigate = useNavigate();
+    const voltarSeguro = useVoltar();
 
     const [dependenteId, setDependenteId] = useState<string | null>(null);
     const [person, setPerson] = useState<PersonData | null>(null);
@@ -234,7 +236,7 @@ export default function RecordacoesListPage({
 
     const voltar = () => {
         if (backPath) navigate(backPath);
-        else navigate(-1);
+        else voltarSeguro();
     };
 
     return (

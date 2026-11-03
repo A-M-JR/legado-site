@@ -1,6 +1,5 @@
 // src/pages/legado-app/dependentes/novo.tsx
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { supabase } from "../../../lib/supabaseClient";
 import { Plus, Image as ImageIcon, ArrowLeft, Loader2, Camera } from "lucide-react";
 import "@/styles/legado-app.css";
@@ -9,9 +8,10 @@ import { isTelefoneValido, limparNome, maskCPF, maskDataBR, maskTelefone } from 
 import LegadoNav, { LEGADO_NAV_ESPACO } from "@/components/legado/LegadoNav";
 import { isValidDateBR } from '../../../utils/formatDateToBR';
 import { mensagemErro } from "@/lib/erros";
+import { useVoltar } from "@/hooks/use-voltar";
 
 export default function NovoDependentePage() {
-    const navigate = useNavigate();
+    const voltarSeguro = useVoltar();
     const [nome, setNome] = useState("");
     const [telefone, setTelefone] = useState("");
     const [cpf, setCpf] = useState("");
@@ -137,7 +137,7 @@ export default function NovoDependentePage() {
         }
 
         setLoading(false);
-        navigate(-1);
+        voltarSeguro();
     }
 
     return (
@@ -147,7 +147,7 @@ export default function NovoDependentePage() {
                 {/* Top Bar - Botão Voltar */}
                 <div className="flex items-center justify-between animate-in fade-in slide-in-from-top duration-500">
                     <button
-                        onClick={() => navigate(-1)}
+                        onClick={() => voltarSeguro()}
                         className="flex items-center gap-1.5 text-tema-titulo font-bold text-sm bg-white/50 backdrop-blur-sm px-3 py-2 rounded-xl hover:bg-white transition-all active:scale-95 shadow-sm"
                     >
                         <ArrowLeft size={18} />

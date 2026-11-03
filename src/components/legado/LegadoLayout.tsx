@@ -4,6 +4,7 @@ import { ChevronLeft, Heart } from "lucide-react";
 import LegadoNav, { LEGADO_NAV_ESPACO } from "@/components/legado/LegadoNav";
 import { Divisor } from "@/components/recordacoes/Ornamentos";
 import { temaMemorial } from "@/lib/legadoTema";
+import { useVoltar } from "@/hooks/use-voltar";
 
 // Larguras do conteúdo: coluna no celular, mais largo em telas maiores.
 const LARGURAS = {
@@ -25,6 +26,7 @@ type Props = {
 
 export default function LegadoLayout({ title, subtitle, children, showBack = true, className = "", backPath, embedded = false, largura = "media" }: Props) {
     const navigate = useNavigate();
+    const voltarSeguro = useVoltar();
 
     if (embedded) {
         return (
@@ -47,7 +49,7 @@ export default function LegadoLayout({ title, subtitle, children, showBack = tru
                 <div className="flex items-center justify-between mb-4 animate-in fade-in slide-in-from-top duration-500">
                     {showBack ? (
                         <button
-                            onClick={() => backPath ? navigate(backPath) : navigate(-1)}
+                            onClick={() => backPath ? navigate(backPath) : voltarSeguro()}
                             className="flex items-center gap-1.5 text-tema-titulo font-bold text-sm bg-white/60 backdrop-blur-sm px-3 py-2 rounded-xl hover:bg-white transition-all active:scale-95 shadow-sm"
                             aria-label="Voltar"
                         >

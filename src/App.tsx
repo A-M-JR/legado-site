@@ -1,5 +1,7 @@
-import { Suspense, lazy } from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { Suspense } from 'react'
+import { lazyComRecarga } from './lib/carregarTela'
+import { ErroTela } from './components/ErroTela'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { ThemeProvider } from "./components/ThemeProvider"
 import PrivateRoute from './components/PrivateRoute'
 import { Toaster } from "@/components/ui/toaster";
@@ -11,70 +13,77 @@ const PageLoader = () => (
   </div>
 );
 
-const Home = lazy(() => import('./pages/recordacoes-publicas/Home'))
-const RecordacaoPublica = lazy(() => import('./pages/recordacoes-publicas/[id]'))
-const Sucesso = lazy(() => import('./pages/recordacoes-publicas/sucesso'))
-const NotaFalecimentoPage = lazy(() => import('./pages/nota/[id]'))
-const EditarNotaFalecimentoPage = lazy(() => import('./pages/legado-app/nota/editar'))
-const ConsultaRecordacao = lazy(() => import('./pages/consulta-recordacao'))
-const Privacidade = lazy(() => import('./pages/privacidade'))
-const Login = lazy(() => import('./pages/legado-app/login'))
-const RedefinirSenha = lazy(() => import('./pages/legado-app/redefinir-senha'))
-const MenuPage = lazy(() => import('./pages/legado-app/menu/page'))
-const CadastroTitular = lazy(() => import('./pages/legado-app/titulares/novo'))
-const EditarTitularPage = lazy(() => import("./pages/legado-app/titulares/editar"))
-const EditarDependentePage = lazy(() => import('./pages/legado-app/dependentes/editar'))
-const NovaRecordacaoPage = lazy(() => import('./pages/legado-app/recordacoes/novo'))
-const RecordacoesListPage = lazy(() => import('./pages/legado-app/recordacoes/list'))
-const NovoDependentePage = lazy(() => import('./pages/legado-app/dependentes/novo'))
-const AcolhimentoPage = lazy(() => import('./pages/legado-app/parcerias/acalme-coracao'))
-const DiarioListPage = lazy(() => import('./pages/legado-app/diario/DiarioListPage'))
-const DiarioFormPage = lazy(() => import('./pages/legado-app/diario/DiarioFormPage'))
-const ExercicioDetailPage = lazy(() => import('./pages/legado-app/exercicios/ExercicioDetailPage'))
-const ExerciciosListPage = lazy(() => import('./pages/legado-app/exercicios/ExerciciosListPage'))
-const ExerciciosHistoricoPage = lazy(() => import('./pages/legado-app/exercicios/ExerciciosHistoricoPage'))
-const SelecaoModulosPage = lazy(() => import('./pages/legado-app/selecao-modulos/page'))
-const AdminLayout = lazy(() => import('./admin/AdminLayout'))
-const ParceirosPage = lazy(() => import('./admin/parceiro/ParceirosPage'))
-const TitularesPage = lazy(() => import('./admin/titulares/TitularesPage'))
-const BloqueadoPage = lazy(() => import('./BloqueadoPage'))
-const AdminDashboard = lazy(() => import('./admin/AdminDashboard'))
-const ConfiguracoesPage = lazy(() => import('./admin/configuracoes/page'))
-const AdminParceiroDashboard = lazy(() => import('./admin-parceiro/dashboard'))
-const ParceiroLayout = lazy(() => import('./admin-parceiro/ParceiroLayout'))
-const MelhorIdadeLayout = lazy(() => import('./modules/melhor-idade/components/MelhorIdadeLayout'))
-const MiHomePage = lazy(() => import('./modules/melhor-idade/pages/HomePage'))
-const SaudePage = lazy(() => import('./modules/melhor-idade/pages/SaudePage'))
-const CuidadoPage = lazy(() => import('./modules/melhor-idade/pages/CuidadoPage'))
-const ReceitasPage = lazy(() => import('./modules/melhor-idade/pages/ReceitasPage'))
-const MiFamiliaPage = lazy(() => import('./modules/melhor-idade/pages/FamiliaPage'))
-const MiHistoriasPage = lazy(() => import('./modules/melhor-idade/pages/HistoriasPage'))
-const MiFamiliaMemoriasPage = lazy(() => import('./modules/melhor-idade/pages/FamiliaMemoriasPage'))
-const MiPerfilPage = lazy(() => import('./modules/melhor-idade/pages/PerfilPage'))
-const MiRecordacaoPublicaPage = lazy(() => import('./pages/mi-recordacao-publica'))
-const MpLayout = lazy(() => import('./modules/medicina-preventiva/components/MpLayout'))
-const MpHomePage = lazy(() => import('./modules/medicina-preventiva/pages/HomePage'))
-const MpRotinaPage = lazy(() => import('./modules/medicina-preventiva/pages/RotinaPage'))
-const MpReceitasConsultasPage = lazy(() => import('./modules/medicina-preventiva/pages/ReceitasConsultasPage'))
-const MpExamesPage = lazy(() => import('./modules/medicina-preventiva/pages/ExamesPage'))
-const MpSintomasPage = lazy(() => import('./modules/medicina-preventiva/pages/SintomasPage'))
-const MpFamiliaPage = lazy(() => import('./modules/medicina-preventiva/pages/FamiliaPage'))
-const MpFamiliaMensagensPage = lazy(() => import('./modules/medicina-preventiva/pages/FamiliaMensagensPage'))
-const MpMensagemPublicaPage = lazy(() => import('./pages/mp-mensagem-publica'))
-const ParceiroAgendaPage = lazy(() => import('./admin-parceiro/pages/AgendaPage'))
-const ParceiroSintomasPage = lazy(() => import('./admin-parceiro/pages/SintomasRecebidosPage'))
-const ParceiroCatalogoSintomasPage = lazy(() => import('./admin-parceiro/pages/CatalogoSintomasPage'))
-const ParceiroExamesPage = lazy(() => import('./admin-parceiro/pages/ExamesParceiroPage'))
-const ParceiroLembretesPage = lazy(() => import('./admin-parceiro/pages/LembretesPage'))
-const ParceiroReceitasPage = lazy(() => import('./admin-parceiro/pages/ReceitasParceiroPage'))
-const ParceiroCampanhasPage = lazy(() => import('./admin-parceiro/pages/CampanhasPage'))
-const ParceiroUnidadesPage = lazy(() => import('./admin-parceiro/pages/UnidadesPage'))
-const ParceiroEquipePage = lazy(() => import('./admin-parceiro/pages/EquipePage'))
+const Home = lazyComRecarga(() => import('./pages/recordacoes-publicas/Home'))
+const RecordacaoPublica = lazyComRecarga(() => import('./pages/recordacoes-publicas/[id]'))
+const Sucesso = lazyComRecarga(() => import('./pages/recordacoes-publicas/sucesso'))
+const NotaFalecimentoPage = lazyComRecarga(() => import('./pages/nota/[id]'))
+const EditarNotaFalecimentoPage = lazyComRecarga(() => import('./pages/legado-app/nota/editar'))
+const ConsultaRecordacao = lazyComRecarga(() => import('./pages/consulta-recordacao'))
+const Privacidade = lazyComRecarga(() => import('./pages/privacidade'))
+const Login = lazyComRecarga(() => import('./pages/legado-app/login'))
+const RedefinirSenha = lazyComRecarga(() => import('./pages/legado-app/redefinir-senha'))
+const MenuPage = lazyComRecarga(() => import('./pages/legado-app/menu/page'))
+const CadastroTitular = lazyComRecarga(() => import('./pages/legado-app/titulares/novo'))
+const EditarTitularPage = lazyComRecarga(() => import("./pages/legado-app/titulares/editar"))
+const EditarDependentePage = lazyComRecarga(() => import('./pages/legado-app/dependentes/editar'))
+const NovaRecordacaoPage = lazyComRecarga(() => import('./pages/legado-app/recordacoes/novo'))
+const RecordacoesListPage = lazyComRecarga(() => import('./pages/legado-app/recordacoes/list'))
+const NovoDependentePage = lazyComRecarga(() => import('./pages/legado-app/dependentes/novo'))
+const AcolhimentoPage = lazyComRecarga(() => import('./pages/legado-app/parcerias/acalme-coracao'))
+const DiarioListPage = lazyComRecarga(() => import('./pages/legado-app/diario/DiarioListPage'))
+const DiarioFormPage = lazyComRecarga(() => import('./pages/legado-app/diario/DiarioFormPage'))
+const ExercicioDetailPage = lazyComRecarga(() => import('./pages/legado-app/exercicios/ExercicioDetailPage'))
+const ExerciciosListPage = lazyComRecarga(() => import('./pages/legado-app/exercicios/ExerciciosListPage'))
+const ExerciciosHistoricoPage = lazyComRecarga(() => import('./pages/legado-app/exercicios/ExerciciosHistoricoPage'))
+const SelecaoModulosPage = lazyComRecarga(() => import('./pages/legado-app/selecao-modulos/page'))
+const AdminLayout = lazyComRecarga(() => import('./admin/AdminLayout'))
+const ParceirosPage = lazyComRecarga(() => import('./admin/parceiro/ParceirosPage'))
+const TitularesPage = lazyComRecarga(() => import('./admin/titulares/TitularesPage'))
+const BloqueadoPage = lazyComRecarga(() => import('./BloqueadoPage'))
+const AdminDashboard = lazyComRecarga(() => import('./admin/AdminDashboard'))
+const ConfiguracoesPage = lazyComRecarga(() => import('./admin/configuracoes/page'))
+const AdminParceiroDashboard = lazyComRecarga(() => import('./admin-parceiro/dashboard'))
+const ParceiroLayout = lazyComRecarga(() => import('./admin-parceiro/ParceiroLayout'))
+const MelhorIdadeLayout = lazyComRecarga(() => import('./modules/melhor-idade/components/MelhorIdadeLayout'))
+const MiHomePage = lazyComRecarga(() => import('./modules/melhor-idade/pages/HomePage'))
+const SaudePage = lazyComRecarga(() => import('./modules/melhor-idade/pages/SaudePage'))
+const CuidadoPage = lazyComRecarga(() => import('./modules/melhor-idade/pages/CuidadoPage'))
+const ReceitasPage = lazyComRecarga(() => import('./modules/melhor-idade/pages/ReceitasPage'))
+const MiFamiliaPage = lazyComRecarga(() => import('./modules/melhor-idade/pages/FamiliaPage'))
+const MiHistoriasPage = lazyComRecarga(() => import('./modules/melhor-idade/pages/HistoriasPage'))
+const MiFamiliaMemoriasPage = lazyComRecarga(() => import('./modules/melhor-idade/pages/FamiliaMemoriasPage'))
+const MiPerfilPage = lazyComRecarga(() => import('./modules/melhor-idade/pages/PerfilPage'))
+const MiRecordacaoPublicaPage = lazyComRecarga(() => import('./pages/mi-recordacao-publica'))
+const MpLayout = lazyComRecarga(() => import('./modules/medicina-preventiva/components/MpLayout'))
+const MpHomePage = lazyComRecarga(() => import('./modules/medicina-preventiva/pages/HomePage'))
+const MpRotinaPage = lazyComRecarga(() => import('./modules/medicina-preventiva/pages/RotinaPage'))
+const MpReceitasConsultasPage = lazyComRecarga(() => import('./modules/medicina-preventiva/pages/ReceitasConsultasPage'))
+const MpExamesPage = lazyComRecarga(() => import('./modules/medicina-preventiva/pages/ExamesPage'))
+const MpSintomasPage = lazyComRecarga(() => import('./modules/medicina-preventiva/pages/SintomasPage'))
+const MpFamiliaPage = lazyComRecarga(() => import('./modules/medicina-preventiva/pages/FamiliaPage'))
+const MpFamiliaMensagensPage = lazyComRecarga(() => import('./modules/medicina-preventiva/pages/FamiliaMensagensPage'))
+const MpMensagemPublicaPage = lazyComRecarga(() => import('./pages/mp-mensagem-publica'))
+const ParceiroAgendaPage = lazyComRecarga(() => import('./admin-parceiro/pages/AgendaPage'))
+const ParceiroSintomasPage = lazyComRecarga(() => import('./admin-parceiro/pages/SintomasRecebidosPage'))
+const ParceiroCatalogoSintomasPage = lazyComRecarga(() => import('./admin-parceiro/pages/CatalogoSintomasPage'))
+const ParceiroExamesPage = lazyComRecarga(() => import('./admin-parceiro/pages/ExamesParceiroPage'))
+const ParceiroLembretesPage = lazyComRecarga(() => import('./admin-parceiro/pages/LembretesPage'))
+const ParceiroReceitasPage = lazyComRecarga(() => import('./admin-parceiro/pages/ReceitasParceiroPage'))
+const ParceiroCampanhasPage = lazyComRecarga(() => import('./admin-parceiro/pages/CampanhasPage'))
+const ParceiroUnidadesPage = lazyComRecarga(() => import('./admin-parceiro/pages/UnidadesPage'))
+const ParceiroEquipePage = lazyComRecarga(() => import('./admin-parceiro/pages/EquipePage'))
+
+// Erro numa tela mostra "Tentar de novo" em vez de tela branca; trocar de rota limpa o erro.
+function TelaComProtecao({ children }: { children: React.ReactNode }) {
+  const { pathname } = useLocation()
+  return <ErroTela chave={pathname}>{children}</ErroTela>
+}
 
 export default function App() {
   return (
     <BrowserRouter>
       <ThemeProvider />
+      <TelaComProtecao>
       <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/" element={<Home />} />
@@ -184,6 +193,7 @@ export default function App() {
           </Route>
         </Routes>
       </Suspense>
+      </TelaComProtecao>
       <Toaster />
       <ConfirmDialogHost />
     </BrowserRouter>

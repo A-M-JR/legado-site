@@ -1,15 +1,16 @@
 import { useState, useEffect } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { CheckCircle, Loader2 } from "lucide-react";
 import { supabase } from "../../../lib/supabaseClient";
 import "@/styles/legado-app.css";
 import LegadoLayout from "@/components/legado/LegadoLayout";
 import { temaMemorial } from "@/lib/legadoTema";
 import RecordacaoForm, { type HomenageadoInfo } from "@/components/recordacoes/RecordacaoForm";
+import { useVoltar } from "@/hooks/use-voltar";
 
 export default function NovaRecordacaoPage({ embedded = false }: { embedded?: boolean }) {
   const { id } = useParams();
-  const navigate = useNavigate();
+  const voltarSeguro = useVoltar();
 
   const [loading, setLoading] = useState(false);
   const [loadingPerson, setLoadingPerson] = useState(true);
@@ -78,7 +79,7 @@ export default function NovaRecordacaoPage({ embedded = false }: { embedded?: bo
       setSuccessVisible(true);
       setTimeout(() => {
         setSuccessVisible(false);
-        navigate(-1);
+        voltarSeguro();
       }, 1400);
     } catch {
       setErro("Não foi possível salvar sua recordação.");

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { CheckCircle2, ChevronLeft, ExternalLink, Eye, Loader2, Plus, Save, Share2, Trash2 } from "lucide-react";
 import "@/styles/legado-app.css";
 import { supabase } from "@/lib/supabaseClient";
@@ -16,6 +16,7 @@ import {
     type Cerimonia,
     type Homenageado,
 } from "@/lib/notaFalecimento";
+import { useVoltar } from "@/hooks/use-voltar";
 
 const MAX_CERIMONIAS = 6;
 // Limites pensados no espaço do PDF A4 e do card do WhatsApp (api/og.ts).
@@ -35,7 +36,7 @@ const cerimoniaVazia = (tipo: string): Cerimonia => ({ tipo, local: "", endereco
 
 export default function EditarNotaFalecimentoPage() {
     const { id } = useParams();
-    const navigate = useNavigate();
+    const voltarSeguro = useVoltar();
     const [pessoa, setPessoa] = useState<Homenageado | null>(null);
     const [frase, setFrase] = useState("");
     const [whatsapp, setWhatsapp] = useState("");
@@ -134,7 +135,7 @@ export default function EditarNotaFalecimentoPage() {
             <div className="w-full max-w-md md:max-w-xl mx-auto space-y-6">
                 <div className="flex items-center justify-between">
                     <button
-                        onClick={() => navigate(-1)}
+                        onClick={() => voltarSeguro()}
                         className="flex items-center gap-2 text-tema-titulo font-bold text-sm bg-white/60 backdrop-blur-sm px-3 py-2 rounded-xl hover:bg-white transition-all active:scale-95 shadow-sm"
                     >
                         <ChevronLeft size={18} /> Voltar
