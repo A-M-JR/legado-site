@@ -3,6 +3,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { Button } from "@/components/ui/button";
 import { AlertCircle, LogOut, Mail, ShieldAlert, Lock, AlertTriangle } from "lucide-react";
 import { useEffect, useState } from "react";
+import { esquecerAparelho } from "@/lib/push";
 
 export default function BloqueadoPage() {
     const location = useLocation();
@@ -27,6 +28,8 @@ export default function BloqueadoPage() {
     }, []);
 
     async function handleLogout() {
+        // Este aparelho para de receber avisos de quem saiu.
+        await esquecerAparelho();
         await supabase.auth.signOut();
         navigate("/legado-app/login");
     }

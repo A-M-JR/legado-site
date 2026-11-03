@@ -33,6 +33,11 @@ yarn dev
 |----------|-------------|-----------|
 | `VITE_SUPABASE_URL` | Sim | URL do projeto Supabase |
 | `VITE_SUPABASE_ANON_KEY` | Sim | Chave anon (pública no client) |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Para push | Chaves Web Push (só na Vercel/servidor) |
+| `PUSH_WEBHOOK_SECRET` | Para push | Segredo entre o gatilho do banco e `/api/push` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Para push | Só no servidor (`api/push.ts`); nunca com prefixo `VITE_` |
+
+Notificações no celular: ver [docs/NOTIFICACOES_PUSH.md](docs/NOTIFICACOES_PUSH.md).
 
 **Nunca** commitar `.env` ou expor `service_role` no frontend.
 

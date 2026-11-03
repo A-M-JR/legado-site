@@ -23,6 +23,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { notificacoesService } from "../services/notificacoesService";
 import { getMpScope } from "../services/mpScope";
 import type { MpNotificacao, MpNotificacaoTipo } from "../types";
+import { AtivarNotificacoes } from "@/components/AtivarNotificacoes";
 
 const ICONES: Record<MpNotificacaoTipo, typeof Bell> = {
     consulta: Calendar,
@@ -137,6 +138,7 @@ export function MpNotificacoesBell() {
                                 : "Tudo em dia"}
                         </p>
                     </SheetHeader>
+                    <AtivarNotificacoes className="mx-4 mt-3" />
 
                     <div className="flex-1 overflow-y-auto px-3 py-3 space-y-2">
                         {lista.length === 0 ? (

@@ -4,6 +4,7 @@ import { Heart, History, Loader2, LogOut, NotebookPen, Sparkles, type LucideIcon
 import clsx from "clsx";
 import { supabase } from "@/lib/supabaseClient";
 import logoVerde from "@/assets/Legado - Verde.png";
+import { esquecerAparelho } from "@/lib/push";
 
 // Navegação única do app Legado.
 // Celular (< md): barra fixa embaixo, respeitando a área segura do iPhone.
@@ -40,6 +41,8 @@ export default function LegadoNav() {
 
     async function sair() {
         setSaindo(true);
+        // Este aparelho para de receber avisos de quem saiu.
+        await esquecerAparelho();
         await supabase.auth.signOut();
         navigate("/legado-app/login");
     }

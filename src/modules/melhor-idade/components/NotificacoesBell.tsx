@@ -22,6 +22,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { notificacoesService } from "../services/notificacoesService";
 import { getMiScope } from "../services/miScope";
 import type { Notificacao, NotificacaoTipo } from "../types";
+import { AtivarNotificacoes } from "@/components/AtivarNotificacoes";
 
 const ICONES: Record<NotificacaoTipo, typeof Bell> = {
     mensagem: Mail,
@@ -140,6 +141,7 @@ export function NotificacoesBell() {
                                 : "Tudo em dia"}
                         </p>
                     </SheetHeader>
+                    <AtivarNotificacoes className="mx-4 mt-3" />
 
                     <div className="flex-1 overflow-y-auto px-3 py-3 space-y-2">
                         {lista.length === 0 ? (

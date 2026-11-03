@@ -16,6 +16,7 @@ import {
     type ParceiroNotificacao,
 } from "../services/notificacoesParceiroService";
 import { fmtDataHora } from "@/modules/medicina-preventiva/lib/datas";
+import { AtivarNotificacoes } from "@/components/AtivarNotificacoes";
 
 const ICONES: Record<ParceiroNotificacao["tipo"], typeof Bell> = {
     sintoma: Activity,
@@ -121,6 +122,7 @@ export function ParceiroNotificacoesBell({ parceiroId }: { parceiroId: string | 
                             {naoLidas > 0 ? `${naoLidas} não lida(s)` : "Tudo em dia"}
                         </p>
                     </SheetHeader>
+                    <AtivarNotificacoes className="mx-4 mt-3" />
 
                     <div className="flex-1 overflow-y-auto px-3 py-3 space-y-2">
                         {lista.length === 0 ? (

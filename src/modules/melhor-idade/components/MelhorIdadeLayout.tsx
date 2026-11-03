@@ -21,6 +21,7 @@ import { MelhorIdadeProvider, useMelhorIdade } from "../context/MelhorIdadeConte
 import { BottomNav, NAV_ITEMS } from "../components/BottomNav";
 import { NotificacoesBell } from "../components/NotificacoesBell";
 import OnboardingFlow from "../pages/onboarding/OnboardingFlow";
+import { esquecerAparelho } from "@/lib/push";
 
 function MelhorIdadeShell() {
     const navigate = useNavigate();
@@ -52,6 +53,8 @@ function MelhorIdadeShell() {
 
     async function sairConta() {
         setSaindo(true);
+        // Este aparelho para de receber avisos de quem saiu.
+        await esquecerAparelho();
         await supabase.auth.signOut();
         navigate("/legado-app/login", { replace: true });
     }

@@ -16,6 +16,7 @@ import { MpConsentimentoGate } from "./MpConsentimentoGate";
 import { limparMpScope } from "../services/mpScope";
 import { consentimentoService } from "../services/consentimentoService";
 import { MP_TERMO_VERSAO } from "../lib/termo";
+import { esquecerAparelho } from "@/lib/push";
 
 export default function MpLayout() {
     const navigate = useNavigate();
@@ -57,6 +58,8 @@ export default function MpLayout() {
     async function sairConta() {
         setSaindo(true);
         limparMpScope();
+        // Este aparelho para de receber avisos de quem saiu.
+        await esquecerAparelho();
         await supabase.auth.signOut();
         navigate("/legado-app/login", { replace: true });
     }

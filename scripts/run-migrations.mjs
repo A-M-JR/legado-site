@@ -59,6 +59,7 @@ const PENDING = [
     "026_notas_falecimento.sql",
     "027_limpar_espacos_nomes.sql",
     "028_padronizar_datas_iso.sql",
+    "029_push_notificacoes.sql",
 ];
 
 async function ensureTracking(client) {

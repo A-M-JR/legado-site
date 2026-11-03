@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { BookHeart, HeartPulse, UserRoundPlus, Stethoscope, ChevronRight, Sparkles, ShieldCheck, Loader2, LogOut } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import logoPadrao from "@/assets/logo-ilc.png";
+import { esquecerAparelho } from "@/lib/push";
 
 export default function SelecaoModulosPage() {
     const navigate = useNavigate();
@@ -147,6 +148,8 @@ export default function SelecaoModulosPage() {
     const handleLogout = async () => {
         setLoggingOut(true);
         try {
+            // Este aparelho para de receber avisos de quem saiu.
+            await esquecerAparelho();
             const { error } = await supabase.auth.signOut();
             if (error) throw error;
             toast({ title: "✅ Até logo!", description: "Você saiu do sistema com sucesso." });

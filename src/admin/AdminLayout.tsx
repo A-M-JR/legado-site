@@ -28,6 +28,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 // Logo padrão do Legado
 import logoPadrao from "@/assets/logo-ilc.png";
+import { esquecerAparelho } from "@/lib/push";
 
 const menuItems = [
     {
@@ -105,6 +106,8 @@ export default function AdminLayout() {
     }, []);
 
     const handleLogout = async () => {
+        // Este aparelho para de receber avisos de quem saiu.
+        await esquecerAparelho();
         await supabase.auth.signOut();
         navigate("/legado-app/login");
     };

@@ -35,6 +35,7 @@ import { cn } from "@/lib/utils";
 import logoPadrao from "@/assets/logo-ilc.png";
 import { ParceiroNotificacoesBell } from "./components/ParceiroNotificacoesBell";
 import { limparParceiroScope } from "./services/parceiroScope";
+import { esquecerAparelho } from "@/lib/push";
 
 type MenuItem = {
     title: string;
@@ -239,6 +240,8 @@ export default function ParceiroLayout() {
 
     const handleLogout = async () => {
         limparParceiroScope();
+        // Este aparelho para de receber avisos de quem saiu.
+        await esquecerAparelho();
         await supabase.auth.signOut();
         navigate("/legado-app/login");
     };

@@ -1,21 +1,17 @@
 {
+  "id": "/",
   "name": "ILC — Instituto Legado e Conforto",
   "short_name": "Instituto Legado",
   "description": "Plataforma que transforma memórias em jornadas eternas, preservando histórias com amor e respeito.",
-  "start_url": "/",
+  "lang": "pt-BR",
+  "start_url": "/legado-app/selecao-modulos",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#1a3d34",
   "icons": [
-    {
-      "src": "/logo-ilc.png",
-      "sizes": "192x192",
-      "type": "image/png"
-    },
-    {
-      "src": "/logo-ilc.png",
-      "sizes": "512x512",
-      "type": "image/png"
-    }
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
