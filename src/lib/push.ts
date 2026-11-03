@@ -78,7 +78,11 @@ export async function ativarPush(): Promise<void> {
         p_auth: dados.keys?.auth,
         p_user_agent: navigator.userAgent,
     });
-    if (error) throw new Error(mensagemErro(error));
+    if (error) {
+        // Sem registro no servidor nada chega: desfaz a inscrição para o cartão não mostrar "ativados".
+        await inscricao.unsubscribe().catch(() => undefined);
+        throw new Error(mensagemErro(error, "Não foi possível ativar as notificações. Tente novamente."));
+    }
 }
 
 export async function desativarPush(): Promise<void> {

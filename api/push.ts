@@ -49,11 +49,9 @@ async function rest<T>(caminho: string, init: RequestInit = {}): Promise<T> {
     if (!url || !key) throw new Error("SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY ausentes");
     // Aceita a service_role antiga (JWT "eyJ…", vai também no Bearer) ou a secret key nova ("sb_secret_…",
     // que só pode ir no cabeçalho apikey). As antigas serão desligadas pelo Supabase em 2027.
-    const auth = key.startsWith("eyJ") ? { Authorization: `Bearer ${key}` } : {};
-    const res = await fetch(`${url}/rest/v1/${caminho}`, {
-        ...init,
-        headers: { apikey: key, ...auth, "Content-Type": "application/json", ...(init.headers ?? {}) },
-    });
+    const headers: Record<string, string> = { apikey: key, "Content-Type": "application/json" };
+    if (key.startsWith("eyJ")) headers.Authorization = `Bearer ${key}`;
+    const res = await fetch(`${url}/rest/v1/${caminho}`, { ...init, headers });
     if (!res.ok) throw new Error(`REST ${caminho.split("?")[0]}: HTTP ${res.status}`);
     return (res.status === 204 ? [] : await res.json()) as T;
 }
