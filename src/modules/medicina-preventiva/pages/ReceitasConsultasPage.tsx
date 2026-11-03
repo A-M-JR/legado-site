@@ -42,6 +42,7 @@ import {
     inputLocalParaIso,
 } from "../lib/datas";
 import type { ConsultaMp, ReceitaMp } from "../types";
+import { CampoEspecialidade } from "@/components/CampoEspecialidade";
 
 const FREQUENCIA_OPCOES = [
     "1x ao dia",
@@ -98,6 +99,24 @@ const CONSULTA_FORM_INICIAL = {
     observacoes: "",
 };
 
+const HORAS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
+const MINUTOS = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, "0"));
+
+/** Minutos de 5 em 5, mantendo um valor antigo fora da grade (ex.: 14:18 de uma consulta já salva). */
+function minutosCom(atual: string): string[] {
+    return atual && !MINUTOS.includes(atual) ? [...MINUTOS, atual].sort() : MINUTOS;
+}
+
+/** Troca hora e/ou minuto de "yyyy-MM-ddTHH:mm"; sem data escolhida ainda, usa hoje. */
+function trocarHora(dataHora: string, hora: string | null, minuto: string | null): string {
+    const hoje = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const data = dataHora.slice(0, 10) || `${hoje.getFullYear()}-${pad(hoje.getMonth() + 1)}-${pad(hoje.getDate())}`;
+    const h = hora ?? (dataHora.slice(11, 13) || "09");
+    const m = minuto ?? (dataHora.slice(14, 16) || "00");
+    return `${data}T${h}:${m}`;
+}
+
 export default function ReceitasConsultasPage() {
     const [receitas, setReceitas] = useState<ReceitaMp[]>([]);
     const [consultas, setConsultas] = useState<ConsultaMp[]>([]);
@@ -117,6 +136,10 @@ export default function ReceitasConsultasPage() {
         receitasService.list().then(setReceitas);
         consultasService.list().then(setConsultas);
     }, []);
+
+    const temDadosManuais =
+        !!editandoId &&
+        [form.medicamento, form.dosagem, form.frequencia, form.inicio, form.validade, form.medico, form.especialidade].some(Boolean);
 
     const ativas = receitas.filter((r) => r.ativa);
     const inativas = receitas.filter((r) => !r.ativa);
@@ -175,7 +198,15 @@ export default function ReceitasConsultasPage() {
 
     async function salvar(e: React.FormEvent) {
         e.preventDefault();
-        if (!form.medicamento.trim() || salvando || enviandoFoto) return;
+        if (salvando || enviandoFoto) return;
+        if (!isFotoValida(form.fotoUrl) && !form.medicamento.trim()) {
+            toast({
+                title: "Adicione a foto da receita",
+                description: "Toque em \"Tirar ou escolher foto da receita\".",
+                variant: "destructive",
+            });
+            return;
+        }
 
         for (const [label, valor] of [
             ["Início", form.inicio],
@@ -333,7 +364,7 @@ export default function ReceitasConsultasPage() {
                         >
                             <img
                                 src={r.fotoUrl}
-                                alt={`Receita de ${r.medicamento}`}
+                                alt={r.medicamento ? `Receita de ${r.medicamento}` : "Foto da receita"}
                                 className="h-14 w-14 rounded-xl object-cover border border-[#e6efe9]"
                             />
                         </button>
@@ -350,8 +381,11 @@ export default function ReceitasConsultasPage() {
                                 r.ativa ? "text-[#255f4f]" : "text-[#9db4aa]"
                             )}
                         >
-                            {r.medicamento}
+                            {r.medicamento || "Receita"}
                         </p>
+                        {!r.medicamento && r.criadoEm && (
+                            <p className="text-xs text-[#6b8c7d] mt-0.5">Guardada em {fmtData(r.criadoEm)}</p>
+                        )}
                         <p className="text-xs text-[#6b8c7d] mt-0.5">
                             {[r.dosagem, r.frequencia].filter(Boolean).join(" · ")}
                         </p>
@@ -570,11 +604,59 @@ export default function ReceitasConsultasPage() {
                             {editandoId ? "Editar receita" : "Nova receita"}
                         </DialogTitle>
                         <DialogDescription>
-                            Guarde o medicamento, a posologia e a foto da receita.
+                            Tire uma foto da receita e guarde aqui.
                         </DialogDescription>
                     </DialogHeader>
 
                     <form onSubmit={salvar} className="space-y-4">
+
+                        <div className="space-y-2">
+                            <label className="text-xs font-semibold text-[#4f665a]">
+                                Foto da receita
+                            </label>
+                            <label className="cursor-pointer flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#9fd0bd] bg-[#f4faf7] px-4 py-6 text-center text-[#255f4f]">
+                                {form.fotoUrl ? (
+                                    <img
+                                        src={form.fotoUrl}
+                                        alt="Prévia da receita"
+                                        className="max-h-48 rounded-xl object-contain border border-[#e6efe9]"
+                                    />
+                                ) : enviandoFoto ? (
+                                    <Loader2 className="h-8 w-8 animate-spin text-[#5ba58c]" />
+                                ) : (
+                                    <Camera className="h-8 w-8 text-[#5ba58c]" />
+                                )}
+                                <span className="text-sm font-bold">
+                                    {enviandoFoto ? "Enviando..." : form.fotoUrl ? "Trocar foto" : "Tirar ou escolher foto da receita"}
+                                </span>
+                                <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={handleUpload}
+                                />
+                            </label>
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <label className="text-xs font-semibold text-[#4f665a]">
+                                Observações
+                            </label>
+                            <Textarea
+                                value={form.observacoes}
+                                onChange={(e) =>
+                                    setForm((f) => ({ ...f, observacoes: e.target.value }))
+                                }
+                                rows={2}
+                            />
+                        </div>
+
+
+                        {/* Por enquanto só a foto (a leitura automática da receita virá depois). Receitas antigas
+                            com dados digitados continuam mostrando esses campos ao editar. */}
+                        {temDadosManuais && (
+                            <div className="space-y-4 rounded-2xl border border-[#e6efe9] p-3">
+
                         <div className="space-y-1.5">
                             <label className="text-xs font-semibold text-[#4f665a]">
                                 Medicamento
@@ -584,7 +666,6 @@ export default function ReceitasConsultasPage() {
                                 onChange={(e) =>
                                     setForm((f) => ({ ...f, medicamento: e.target.value }))
                                 }
-                                required
                             />
                         </div>
 
@@ -669,56 +750,15 @@ export default function ReceitasConsultasPage() {
                                 <label className="text-xs font-semibold text-[#4f665a]">
                                     Especialidade
                                 </label>
-                                <Input
+                                <CampoEspecialidade
                                     value={form.especialidade}
-                                    onChange={(e) =>
-                                        setForm((f) => ({ ...f, especialidade: e.target.value }))
-                                    }
+                                    onChange={(especialidade) => setForm((f) => ({ ...f, especialidade }))}
                                 />
                             </div>
                         </div>
 
-                        <div className="space-y-1.5">
-                            <label className="text-xs font-semibold text-[#4f665a]">
-                                Observações
-                            </label>
-                            <Textarea
-                                value={form.observacoes}
-                                onChange={(e) =>
-                                    setForm((f) => ({ ...f, observacoes: e.target.value }))
-                                }
-                                rows={2}
-                            />
-                        </div>
-
-                        <div className="space-y-2">
-                            <label className="text-xs font-semibold text-[#4f665a]">
-                                Foto da receita
-                            </label>
-                            <div className="flex items-center gap-3">
-                                <label className="cursor-pointer flex items-center gap-2 px-4 py-2.5 rounded-xl border border-dashed border-[#c2e1d4] text-sm text-[#5ba58c] font-semibold">
-                                    {enviandoFoto ? (
-                                        <Loader2 className="h-4 w-4 animate-spin" />
-                                    ) : (
-                                        <Camera className="h-4 w-4" />
-                                    )}
-                                    {enviandoFoto ? "Enviando..." : "Escolher foto"}
-                                    <input
-                                        type="file"
-                                        accept="image/*"
-                                        className="hidden"
-                                        onChange={handleUpload}
-                                    />
-                                </label>
-                                {form.fotoUrl && (
-                                    <img
-                                        src={form.fotoUrl}
-                                        alt="Prévia da receita"
-                                        className="h-12 w-12 rounded-xl object-cover border border-[#e6efe9]"
-                                    />
-                                )}
                             </div>
-                        </div>
+                        )}
 
                         <div className="flex gap-2 pt-2">
                             <Button
@@ -753,18 +793,55 @@ export default function ReceitasConsultasPage() {
                     </DialogHeader>
 
                     <form onSubmit={salvarConsulta} className="space-y-4">
-                        <div className="space-y-1.5">
-                            <label className="text-xs font-semibold text-[#4f665a]">
-                                Data e hora
-                            </label>
-                            <Input
-                                type="datetime-local"
-                                value={formConsulta.dataHora}
-                                onChange={(e) =>
-                                    setFormConsulta((f) => ({ ...f, dataHora: e.target.value }))
-                                }
-                                required
-                            />
+                        {/* Data e hora separadas: o datetime-local do navegador no computador não tem botão de
+                            confirmar e as pessoas ficavam presas no calendário. */}
+                        <div className="grid grid-cols-[1fr_auto] gap-3 items-start">
+                            <div className="space-y-1.5">
+                                <label className="text-xs font-semibold text-[#4f665a]">Data</label>
+                                <MiDatePicker
+                                    value={formConsulta.dataHora.slice(0, 10)}
+                                    onChange={(iso) =>
+                                        setFormConsulta((f) => ({
+                                            ...f,
+                                            dataHora: iso ? `${iso}T${f.dataHora.slice(11, 16) || "09:00"}` : "",
+                                        }))
+                                    }
+                                />
+                            </div>
+                            <div className="space-y-1.5">
+                                <label className="text-xs font-semibold text-[#4f665a]">Hora</label>
+                                <div className="flex items-center gap-1">
+                                    <select
+                                        aria-label="Hora"
+                                        value={formConsulta.dataHora.slice(11, 13) || "09"}
+                                        onChange={(e) =>
+                                            setFormConsulta((f) => ({ ...f, dataHora: trocarHora(f.dataHora, e.target.value, null) }))
+                                        }
+                                        className="h-10 rounded-md border border-input bg-background px-2 text-sm"
+                                    >
+                                        {HORAS.map((h) => (
+                                            <option key={h} value={h}>
+                                                {h}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <span className="font-bold text-[#4f665a]">:</span>
+                                    <select
+                                        aria-label="Minutos"
+                                        value={formConsulta.dataHora.slice(14, 16) || "00"}
+                                        onChange={(e) =>
+                                            setFormConsulta((f) => ({ ...f, dataHora: trocarHora(f.dataHora, null, e.target.value) }))
+                                        }
+                                        className="h-10 rounded-md border border-input bg-background px-2 text-sm"
+                                    >
+                                        {minutosCom(formConsulta.dataHora.slice(14, 16)).map((m) => (
+                                            <option key={m} value={m}>
+                                                {m}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
                         </div>
 
                         <div className="grid grid-cols-2 gap-3">
@@ -787,14 +864,9 @@ export default function ReceitasConsultasPage() {
                                 <label className="text-xs font-semibold text-[#4f665a]">
                                     Especialidade
                                 </label>
-                                <Input
+                                <CampoEspecialidade
                                     value={formConsulta.especialidade}
-                                    onChange={(e) =>
-                                        setFormConsulta((f) => ({
-                                            ...f,
-                                            especialidade: e.target.value,
-                                        }))
-                                    }
+                                    onChange={(especialidade) => setFormConsulta((f) => ({ ...f, especialidade }))}
                                 />
                             </div>
                         </div>

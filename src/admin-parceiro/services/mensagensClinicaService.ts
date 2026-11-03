@@ -2,7 +2,7 @@ import { supabase } from "@/lib/supabaseClient";
 
 /**
  * Mensagens da clínica para o paciente. Usa a RPC SECURITY DEFINER
- * mp_enviar_mensagem_clinica (016) — o paciente lê no mural "Minha família"
+ * mp_enviar_mensagem_clinica (016) — o paciente lê no mural "Minhas mensagens"
  * (pessoa_id='clinica').
  */
 export const mensagensClinicaService = {

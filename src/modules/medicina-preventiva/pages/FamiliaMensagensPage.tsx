@@ -134,7 +134,7 @@ export default function FamiliaMensagensPage() {
             <div className="space-y-4 py-10 text-center">
                 <p className="text-sm text-[#6b8c7d]">Pessoa não encontrada.</p>
                 <Button variant="outline" onClick={() => navigate("/medicina-preventiva/familia")}>
-                    Voltar para Minha família
+                    Voltar para Minhas mensagens
                 </Button>
             </div>
         );
@@ -148,7 +148,7 @@ export default function FamiliaMensagensPage() {
                 className="flex items-center gap-1 text-sm font-semibold text-[#5ba58c]"
             >
                 <ChevronLeft className="h-4 w-4" />
-                Minha família
+                Minhas mensagens
             </button>
 
             <MiCard variant="accent" className="p-5">

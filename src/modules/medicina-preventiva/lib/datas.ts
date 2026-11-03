@@ -93,3 +93,16 @@ export function horaLabelAgora(): string {
         minute: "2-digit",
     })}`;
 }
+
+/**
+ * Período da rotina pelo horário: 05:00–12:00 manhã, 12:01–18:00 tarde, 18:01–04:59 noite.
+ * Antes o período era escolhido à mão e dava "15:13 de manhã" ou "16:14 à noite".
+ */
+export function periodoDaHora(hora: string): "manha" | "tarde" | "noite" | null {
+    const m = hora.match(/^(\d{1,2}):(\d{2})/);
+    if (!m) return null;
+    const minutos = Number(m[1]) * 60 + Number(m[2]);
+    if (minutos >= 5 * 60 && minutos <= 12 * 60) return "manha";
+    if (minutos > 12 * 60 && minutos <= 18 * 60) return "tarde";
+    return "noite";
+}

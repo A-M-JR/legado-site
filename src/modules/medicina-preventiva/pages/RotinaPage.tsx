@@ -30,6 +30,7 @@ import { toast } from "@/hooks/use-toast";
 import { MiCard, MiFilterPills } from "@/modules/melhor-idade/components/MiCard";
 import { MiPageHeader } from "@/modules/melhor-idade/components/MiPageHeader";
 import { rotinaService } from "../services/rotinaService";
+import { periodoDaHora } from "../lib/datas";
 import type { RotinaItem, RotinaPeriodo, RotinaTipo } from "../types";
 
 const FILTROS = [
@@ -114,7 +115,7 @@ export default function RotinaPage() {
                     titulo: form.titulo.trim(),
                     descricao: form.descricao.trim(),
                     tipo: form.tipo,
-                    periodo: form.periodo,
+                    periodo: periodoDaHora(form.hora) ?? form.periodo,
                     valorAlvo: form.valorAlvo.trim(),
                     unidadeMedida: form.unidadeMedida.trim(),
                 })
@@ -318,22 +319,19 @@ export default function RotinaPage() {
                                 <label className="text-xs font-semibold text-[#4f665a]">
                                     Período
                                 </label>
-                                <select
-                                    value={form.periodo}
-                                    onChange={(e) =>
-                                        setForm((f) => ({
-                                            ...f,
-                                            periodo: e.target.value as RotinaPeriodo,
-                                        }))
-                                    }
-                                    className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm"
-                                >
-                                    {PERIODOS.map((p) => (
-                                        <option key={p.id} value={p.id}>
-                                            {p.label}
-                                        </option>
-                                    ))}
-                                </select>
+                                {/* Calculado pelo horário (lib/datas.ts → periodoDaHora) */}
+                                <div className="h-10 flex items-center gap-2 rounded-md border border-dashed border-input bg-[#f4faf7] px-3 text-sm text-[#255f4f]">
+                                    {(() => {
+                                        const p = PERIODOS.find((x) => x.id === periodoDaHora(form.hora));
+                                        return p ? (
+                                            <>
+                                                <p.icon className="h-4 w-4" /> {p.label}
+                                            </>
+                                        ) : (
+                                            <span className="text-[#8a9b93]">Escolha o horário</span>
+                                        );
+                                    })()}
+                                </div>
                             </div>
                         </div>
 

@@ -204,3 +204,15 @@ export async function getNomePaciente(): Promise<string> {
     } = await supabase.auth.getUser();
     return (user?.user_metadata?.full_name as string) || user?.email || "";
 }
+
+/** Tipo do parceiro que vendeu o plano ("clinica", "funeraria"…); null se não houver parceiro. */
+export async function tipoDoParceiro(): Promise<string | null> {
+    const scope = await getMpScope();
+    if (!scope?.parceiroId) return null;
+    const { data } = await supabase
+        .from("parceiros")
+        .select("tipo")
+        .eq("id", scope.parceiroId)
+        .maybeSingle();
+    return (data?.tipo as string | null) ?? null;
+}

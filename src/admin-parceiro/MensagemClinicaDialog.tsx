@@ -62,7 +62,7 @@ export default function MensagemClinicaDialog({
                         Mensagem para {titularNome || "o paciente"}
                     </DialogTitle>
                     <DialogDescription>
-                        O paciente recebe no app, em "Minha família", como mensagem da clínica.
+                        O paciente recebe no app, em "Minhas mensagens", como mensagem da clínica.
                     </DialogDescription>
                 </DialogHeader>
 

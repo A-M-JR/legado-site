@@ -35,6 +35,7 @@ export interface ReceitaMp {
     fotoUrl?: string;
     ativa: boolean;
     observacoes: string;
+    criadoEm?: string;
 }
 
 export type ConsultaStatus =

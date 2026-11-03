@@ -16,6 +16,7 @@ function mapRow(row: Record<string, unknown>): ReceitaMp {
         fotoUrl: row.foto_url ? String(row.foto_url) : undefined,
         ativa: row.ativa !== false,
         observacoes: String(row.observacoes ?? ""),
+        criadoEm: row.created_at ? String(row.created_at) : undefined,
     };
 }
 

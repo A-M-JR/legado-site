@@ -16,7 +16,7 @@ import { assinarArquivo, uploadArquivo } from "@/lib/uploadArquivo";
 import { MiCard } from "@/modules/melhor-idade/components/MiCard";
 import { MiPageHeader } from "@/modules/melhor-idade/components/MiPageHeader";
 import { sintomasService } from "../services/sintomasService";
-import { getMpScope } from "../services/mpScope";
+import { getMpScope, tipoDoParceiro } from "../services/mpScope";
 import { MP_SINTOMAS_PASTA } from "../lib/storage";
 import { fmtDataHora } from "../lib/datas";
 import type {
@@ -53,11 +53,14 @@ export default function SintomasPage() {
     const [salvando, setSalvando] = useState(false);
     const [ultimo, setUltimo] = useState<RegistroSintoma | null>(null);
     const [linkWhatsapp, setLinkWhatsapp] = useState<string | null>(null);
+    // Plano vendido por funerária não tem clínica para avisar: o registro só fica guardado.
+    const [temClinica, setTemClinica] = useState(true);
 
     useEffect(() => {
         sintomasService.listCatalogo().then(setCatalogo);
         sintomasService.listRegistros().then(setHistorico);
         sintomasService.unidadeAtual().then(setUnidade);
+        tipoDoParceiro().then((tipo) => setTemClinica(!!tipo && tipo !== "funeraria"));
     }, []);
 
     const numeroConfigurado = Boolean(unidade?.whatsappNumero?.replace(/\D/g, ""));
@@ -133,7 +136,7 @@ export default function SintomasPage() {
             setFotoNome("");
             setIntensidade("media");
 
-            toast({ title: "Registro enviado para a clínica" });
+            toast({ title: temClinica ? "Registro enviado para a clínica" : "Registro salvo" });
         } catch (err) {
             toast({
                 title: "Erro ao salvar",
@@ -177,7 +180,11 @@ export default function SintomasPage() {
             <MiPageHeader
                 eyebrow="Sintomas"
                 title="Registro de sintomas"
-                subtitle="Conte o que está sentindo. A clínica recebe na hora."
+                subtitle={
+                    temClinica
+                        ? "Conte o que está sentindo. A clínica recebe na hora."
+                        : "Conte o que está sentindo e guarde o registro."
+                }
             />
 
             {ultimo && (
@@ -186,26 +193,34 @@ export default function SintomasPage() {
                         <CheckCircle2 className="h-6 w-6 text-[#5ba58c] shrink-0" />
                         <div className="flex-1">
                             <p className="font-bold text-[#255f4f]">Registro salvo</p>
-                            <p className="text-sm text-[#6b8c7d] mt-0.5">
-                                A clínica já foi avisada pelo painel. Se quiser, mande também no
-                                WhatsApp
-                                {unidade?.nome ? ` da unidade ${unidade.nome}` : ""}.
-                            </p>
+                            {temClinica ? (
+                                <>
+                                    <p className="text-sm text-[#6b8c7d] mt-0.5">
+                                        A clínica já foi avisada pelo painel. Se quiser, mande também no
+                                        WhatsApp
+                                        {unidade?.nome ? ` da unidade ${unidade.nome}` : ""}.
+                                    </p>
 
-                            <Button
-                                type="button"
-                                onClick={enviarWhatsapp}
-                                disabled={!linkWhatsapp}
-                                className="mt-3 w-full sm:w-auto bg-[#25D366] hover:bg-[#1fb855] text-white rounded-xl"
-                            >
-                                <FaWhatsapp className="mr-2 h-4 w-4" />
-                                Enviar no WhatsApp da clínica
-                            </Button>
+                                    <Button
+                                        type="button"
+                                        onClick={enviarWhatsapp}
+                                        disabled={!linkWhatsapp}
+                                        className="mt-3 w-full sm:w-auto bg-[#25D366] hover:bg-[#1fb855] text-white rounded-xl"
+                                    >
+                                        <FaWhatsapp className="mr-2 h-4 w-4" />
+                                        Enviar no WhatsApp da clínica
+                                    </Button>
 
-                            {!linkWhatsapp && (
-                                <p className="text-xs text-amber-600 mt-2 flex items-center gap-1.5">
-                                    <AlertCircle className="h-3.5 w-3.5" />
-                                    A clínica ainda não cadastrou o WhatsApp desta unidade.
+                                    {!linkWhatsapp && (
+                                        <p className="text-xs text-amber-600 mt-2 flex items-center gap-1.5">
+                                            <AlertCircle className="h-3.5 w-3.5" />
+                                            A clínica ainda não cadastrou o WhatsApp desta unidade.
+                                        </p>
+                                    )}
+                                </>
+                            ) : (
+                                <p className="text-sm text-[#6b8c7d] mt-0.5">
+                                    Fica guardado em “Meus registros”, logo abaixo.
                                 </p>
                             )}
                         </div>
@@ -313,10 +328,10 @@ export default function SintomasPage() {
                         disabled={salvando || enviandoFoto}
                         className="w-full bg-[#5ba58c] text-white rounded-xl h-12 text-base font-bold"
                     >
-                        {salvando ? "Enviando..." : "Salvar e avisar a clínica"}
+                        {salvando ? "Salvando..." : temClinica ? "Salvar e avisar a clínica" : "Salvar"}
                     </Button>
 
-                    {!numeroConfigurado && (
+                    {temClinica && !numeroConfigurado && (
                         <p className="text-[11px] text-[#9db4aa] text-center">
                             O envio pelo WhatsApp fica disponível quando a clínica cadastrar o
                             número da unidade.
@@ -365,16 +380,18 @@ export default function SintomasPage() {
                                                     Ver foto
                                                 </button>
                                             )}
-                                            <button
-                                                type="button"
-                                                onClick={() => reenviarWhatsapp(r)}
-                                                className="flex items-center gap-1.5 text-xs font-semibold text-[#25D366] hover:underline"
-                                            >
-                                                <FaWhatsapp className="h-3.5 w-3.5" />
-                                                {r.whatsappEnviado
-                                                    ? "Enviar de novo"
-                                                    : "Enviar no WhatsApp"}
-                                            </button>
+                                            {temClinica && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => reenviarWhatsapp(r)}
+                                                    className="flex items-center gap-1.5 text-xs font-semibold text-[#25D366] hover:underline"
+                                                >
+                                                    <FaWhatsapp className="h-3.5 w-3.5" />
+                                                    {r.whatsappEnviado
+                                                        ? "Enviar de novo"
+                                                        : "Enviar no WhatsApp"}
+                                                </button>
+                                            )}
                                         </div>
                                     </div>
                                 </div>

@@ -1,6 +1,7 @@
 import { supabase } from "@/lib/supabaseClient";
 import type { RotinaItem, RotinaPeriodo } from "../types";
 import { applyScope, getMpScope, scopePayload } from "./mpScope";
+import { periodoDaHora } from "../lib/datas";
 
 function mapRow(row: Record<string, unknown>): RotinaItem {
     return {
@@ -9,7 +10,8 @@ function mapRow(row: Record<string, unknown>): RotinaItem {
         titulo: String(row.titulo ?? ""),
         descricao: String(row.descricao ?? ""),
         tipo: row.tipo as RotinaItem["tipo"],
-        periodo: row.periodo as RotinaPeriodo,
+        // O horário manda: corrige também itens antigos gravados com o período errado.
+        periodo: periodoDaHora(String(row.hora ?? "")) ?? (row.periodo as RotinaPeriodo),
         valorAlvo: String(row.valor_alvo ?? ""),
         unidadeMedida: String(row.unidade_medida ?? ""),
         responsavel: row.responsavel ? String(row.responsavel) : undefined,
@@ -40,7 +42,7 @@ export const rotinaService = {
             titulo: item.titulo,
             descricao: item.descricao,
             tipo: item.tipo,
-            periodo: item.periodo,
+            periodo: periodoDaHora(item.hora) ?? item.periodo,
             valor_alvo: item.valorAlvo,
             unidade_medida: item.unidadeMedida,
             responsavel: item.responsavel ?? null,

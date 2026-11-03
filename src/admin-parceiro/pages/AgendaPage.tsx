@@ -31,6 +31,7 @@ import type {
     ConsultaTipo,
     Unidade,
 } from "@/modules/medicina-preventiva/types";
+import { CampoEspecialidade } from "@/components/CampoEspecialidade";
 
 const STATUS: { id: ConsultaStatus; label: string; cor: string }[] = [
     { id: "agendada", label: "Agendada", cor: "bg-emerald-100 text-emerald-700" },
@@ -448,12 +449,9 @@ export default function AgendaPage() {
                                 <label className="text-xs font-semibold text-[#4f665a]">
                                     Especialidade
                                 </label>
-                                <Input
+                                <CampoEspecialidade
                                     value={form.especialidade}
-                                    onChange={(e) =>
-                                        setForm((f) => ({ ...f, especialidade: e.target.value }))
-                                    }
-                                    placeholder="Cardiologia"
+                                    onChange={(especialidade) => setForm((f) => ({ ...f, especialidade }))}
                                 />
                             </div>
                         </div>

@@ -199,7 +199,7 @@ export default function FamiliaPage() {
             <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
                 <MiPageHeader
                     eyebrow="Família"
-                    title="Minha família"
+                    title="Minhas mensagens"
                     subtitle="Escolha um perfil para ver e registrar mensagens. Só você e sua família enxergam."
                 />
                 <Button

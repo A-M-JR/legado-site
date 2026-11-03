@@ -8,6 +8,8 @@ import {
     Trash2,
     Building2,
     CalendarClock,
+    Pencil,
+    X,
 } from "lucide-react";
 import clsx from "clsx";
 import { Button } from "@/components/ui/button";
@@ -32,6 +34,7 @@ import { getMpScope } from "../services/mpScope";
 import { MP_EXAMES_PASTA } from "../lib/storage";
 import { fmtData, fmtDataHora } from "../lib/datas";
 import type { ExameArquivo, ExameMp, ExameTipo } from "../types";
+import { CampoEspecialidade } from "@/components/CampoEspecialidade";
 
 const FILTROS = [
     { id: "todos", label: "Todos" },
@@ -70,19 +73,59 @@ const FORM_INICIAL = {
     dataSolicitacao: "",
     dataRealizacao: "",
     observacoes: "",
+    status: "solicitado" as ExameMp["status"],
+    resultadoResumo: "",
 };
+
+/** Envia os arquivos para o storage; os que falharem voltam em `falhas` com o motivo. */
+async function enviarArquivos(files: File[]) {
+    const scope = await getMpScope();
+    if (!scope?.titularId) throw new Error("Conta sem paciente vinculado.");
+
+    const enviados: ExameArquivo[] = [];
+    const falhas: string[] = [];
+    for (const file of files) {
+        const erroTipo = validarTipo(file);
+        if (erroTipo) {
+            falhas.push(`${file.name}: ${erroTipo}`);
+            continue;
+        }
+        try {
+            enviados.push(
+                await uploadArquivo({ file, titularId: scope.titularId, pasta: MP_EXAMES_PASTA })
+            );
+        } catch (err) {
+            falhas.push(`${file.name}: ${err instanceof Error ? err.message : "falha no envio"}`);
+        }
+    }
+    return { enviados, falhas };
+}
+
+function avisarFalhas(falhas: string[]) {
+    if (!falhas.length) return;
+    toast({
+        title: "Alguns arquivos não subiram",
+        description: falhas.join(" · "),
+        variant: "destructive",
+    });
+}
 
 export default function ExamesPage() {
     const [exames, setExames] = useState<ExameMp[]>([]);
     const [filtro, setFiltro] = useState("todos");
     const [modalNovo, setModalNovo] = useState(false);
     const [form, setForm] = useState(FORM_INICIAL);
+    // Exame em edição (null = cadastro novo) e arquivos escolhidos no formulário, enviados ao salvar.
+    const [editando, setEditando] = useState<ExameMp | null>(null);
+    const [pendentes, setPendentes] = useState<File[]>([]);
     const [salvando, setSalvando] = useState(false);
     const [anexandoId, setAnexandoId] = useState<string | null>(null);
     const [removendoPath, setRemovendoPath] = useState<string | null>(null);
     const [visualizando, setVisualizando] = useState<ExameArquivo | null>(null);
     const inputRef = useRef<HTMLInputElement>(null);
     const cameraRef = useRef<HTMLInputElement>(null);
+    const formArquivoRef = useRef<HTMLInputElement>(null);
+    const formCameraRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
         examesService.list().then(setExames);
@@ -95,30 +138,109 @@ export default function ExamesPage() {
         return true;
     });
 
+    function abrirNovo() {
+        setEditando(null);
+        setForm(FORM_INICIAL);
+        setPendentes([]);
+        setModalNovo(true);
+    }
+
+    function abrirEdicao(exame: ExameMp) {
+        setEditando(exame);
+        setForm({
+            nomeExame: exame.nomeExame,
+            tipo: exame.tipo,
+            medicoSolicitante: exame.medicoSolicitante ?? "",
+            especialidade: exame.especialidade ?? "",
+            laboratorio: exame.laboratorio ?? "",
+            dataSolicitacao: exame.dataSolicitacao ?? "",
+            dataRealizacao: exame.dataRealizacao ?? "",
+            observacoes: exame.observacoes ?? "",
+            status: exame.status,
+            resultadoResumo: exame.resultadoResumo ?? "",
+        });
+        setPendentes([]);
+        setModalNovo(true);
+    }
+
+    function escolherNoForm(e: React.ChangeEvent<HTMLInputElement>) {
+        const files = Array.from(e.target.files ?? []);
+        e.target.value = "";
+        const invalidos: string[] = [];
+        const validos = files.filter((f) => {
+            const erro = validarTipo(f);
+            if (erro) invalidos.push(`${f.name}: ${erro}`);
+            return !erro;
+        });
+        avisarFalhas(invalidos);
+        setPendentes((atual) => [...atual, ...validos]);
+    }
+
     async function salvar(e: React.FormEvent) {
         e.preventDefault();
         if (!form.nomeExame.trim() || salvando) return;
 
         setSalvando(true);
         try {
-            setExames(
-                await examesService.add({
-                    nomeExame: form.nomeExame.trim(),
-                    tipo: form.tipo,
-                    medicoSolicitante: form.medicoSolicitante.trim(),
-                    especialidade: form.especialidade.trim(),
-                    laboratorio: form.laboratorio.trim(),
-                    dataSolicitacao: form.dataSolicitacao,
-                    dataRealizacao: form.dataRealizacao,
-                    status: form.dataRealizacao ? "realizado" : "solicitado",
-                    resultadoResumo: "",
-                    observacoes: form.observacoes.trim(),
-                    arquivos: [],
-                })
-            );
+            const { enviados, falhas } = pendentes.length
+                ? await enviarArquivos(pendentes)
+                : { enviados: [] as ExameArquivo[], falhas: [] as string[] };
+            const enviadoEm = new Date().toISOString();
+            const novosArquivos = enviados.map((a) => ({
+                ...a,
+                origem: "paciente" as const,
+                enviadoEm,
+            }));
+            const dados = {
+                nomeExame: form.nomeExame.trim(),
+                tipo: form.tipo,
+                medicoSolicitante: form.medicoSolicitante.trim(),
+                especialidade: form.especialidade.trim(),
+                laboratorio: form.laboratorio.trim(),
+                dataSolicitacao: form.dataSolicitacao,
+                dataRealizacao: form.dataRealizacao,
+                resultadoResumo: form.resultadoResumo.trim(),
+                observacoes: form.observacoes.trim(),
+            };
+
+            if (editando) {
+                // Exame lançado pela clínica: o paciente só atualiza andamento e resultado.
+                const campos =
+                    editando.origem === "clinica"
+                        ? {
+                              dataRealizacao: dados.dataRealizacao,
+                              resultadoResumo: dados.resultadoResumo,
+                              observacoes: dados.observacoes,
+                          }
+                        : dados;
+                setExames(
+                    await examesService.update(editando.id, {
+                        ...campos,
+                        status: form.status,
+                        ...(novosArquivos.length
+                            ? { arquivos: [...editando.arquivos, ...novosArquivos] }
+                            : {}),
+                    })
+                );
+            } else {
+                setExames(
+                    await examesService.add({
+                        ...dados,
+                        status: novosArquivos.length
+                            ? "resultado_disponivel"
+                            : form.dataRealizacao
+                              ? "realizado"
+                              : "solicitado",
+                        arquivos: novosArquivos,
+                    })
+                );
+            }
+            avisarFalhas(falhas);
+            toast({ title: editando ? "Exame atualizado" : "Exame cadastrado" });
             setForm(FORM_INICIAL);
+            setPendentes([]);
+            setEditando(null);
             setModalNovo(false);
-            toast({ title: "Exame cadastrado" });
         } catch (err) {
             toast({
                 title: "Erro ao salvar",
@@ -145,33 +267,7 @@ export default function ExamesPage() {
         }
 
         try {
-            const scope = await getMpScope();
-            if (!scope?.titularId) throw new Error("Conta sem paciente vinculado.");
-
-            const enviados: ExameArquivo[] = [];
-            const falhas: string[] = [];
-
-            for (const file of files) {
-                const erroTipo = validarTipo(file);
-                if (erroTipo) {
-                    falhas.push(`${file.name}: ${erroTipo}`);
-                    continue;
-                }
-                try {
-                    enviados.push(
-                        await uploadArquivo({
-                            file,
-                            titularId: scope.titularId,
-                            pasta: MP_EXAMES_PASTA,
-                        })
-                    );
-                } catch (err) {
-                    falhas.push(
-                        `${file.name}: ${err instanceof Error ? err.message : "falha no envio"}`
-                    );
-                }
-            }
-
+            const { enviados, falhas } = await enviarArquivos(files);
             if (enviados.length) {
                 setExames(await examesService.anexarVarios(exameId, enviados));
                 toast({
@@ -181,13 +277,7 @@ export default function ExamesPage() {
                             : `${enviados.length} arquivos anexados`,
                 });
             }
-            if (falhas.length) {
-                toast({
-                    title: "Alguns arquivos não subiram",
-                    description: falhas.join(" · "),
-                    variant: "destructive",
-                });
-            }
+            avisarFalhas(falhas);
         } catch (err) {
             toast({
                 title: "Erro ao anexar",
@@ -244,7 +334,7 @@ export default function ExamesPage() {
                     subtitle="Pedidos, agendamentos e resultados — seus e os solicitados pela clínica."
                 />
                 <Button
-                    onClick={() => setModalNovo(true)}
+                    onClick={abrirNovo}
                     className="hidden sm:flex bg-[#5ba58c] text-white rounded-xl shrink-0"
                 >
                     <Plus className="mr-2 h-4 w-4" /> Novo exame
@@ -386,6 +476,15 @@ export default function ExamesPage() {
                                             Tirar foto
                                         </button>
 
+                                        <button
+                                            type="button"
+                                            onClick={() => abrirEdicao(exame)}
+                                            className="flex items-center gap-1.5 text-xs font-semibold text-[#5ba58c] hover:underline"
+                                        >
+                                            <Pencil className="h-3.5 w-3.5" />
+                                            Editar
+                                        </button>
+
                                         {exame.origem === "paciente" && (
                                             <button
                                                 type="button"
@@ -406,7 +505,7 @@ export default function ExamesPage() {
 
             <button
                 type="button"
-                onClick={() => setModalNovo(true)}
+                onClick={abrirNovo}
                 className="sm:hidden fixed bottom-24 right-4 z-40 h-14 w-14 rounded-full bg-[#5ba58c] text-white shadow-lg flex items-center justify-center"
                 aria-label="Novo exame"
             >
@@ -416,9 +515,15 @@ export default function ExamesPage() {
             <Dialog open={modalNovo} onOpenChange={setModalNovo}>
                 <DialogContent className="sm:max-w-[520px] max-h-[90vh] overflow-y-auto">
                     <DialogHeader>
-                        <DialogTitle className="text-[#255f4f]">Novo exame</DialogTitle>
+                        <DialogTitle className="text-[#255f4f]">
+                            {editando ? "Editar exame" : "Novo exame"}
+                        </DialogTitle>
                         <DialogDescription>
-                            Cadastre um exame que você fez ou que precisa fazer.
+                            {editando?.origem === "clinica"
+                                ? "Exame lançado pela clínica: você pode atualizar a situação, o resultado e anexar o laudo."
+                                : editando
+                                  ? "Atualize os dados, a situação ou anexe o resultado."
+                                  : "Cadastre um exame que você fez ou que precisa fazer."}
                         </DialogDescription>
                     </DialogHeader>
 
@@ -428,6 +533,7 @@ export default function ExamesPage() {
                                 Nome do exame
                             </label>
                             <Input
+                                disabled={editando?.origem === "clinica"}
                                 value={form.nomeExame}
                                 onChange={(e) =>
                                     setForm((f) => ({ ...f, nomeExame: e.target.value }))
@@ -489,11 +595,9 @@ export default function ExamesPage() {
                                 <label className="text-xs font-semibold text-[#4f665a]">
                                     Especialidade
                                 </label>
-                                <Input
+                                <CampoEspecialidade
                                     value={form.especialidade}
-                                    onChange={(e) =>
-                                        setForm((f) => ({ ...f, especialidade: e.target.value }))
-                                    }
+                                    onChange={(especialidade) => setForm((f) => ({ ...f, especialidade }))}
                                 />
                             </div>
                         </div>
@@ -536,10 +640,115 @@ export default function ExamesPage() {
                             />
                         </div>
 
-                        <p className="text-[11px] text-[#9db4aa]">
-                            Depois de salvar, use “Anexar laudo ou pedido” para enviar o PDF ou a
-                            foto.
-                        </p>
+                        {editando && (
+                            <div className="space-y-1.5">
+                                <label className="text-xs font-semibold text-[#4f665a]">
+                                    Situação
+                                </label>
+                                <select
+                                    value={form.status}
+                                    onChange={(e) =>
+                                        setForm((f) => ({
+                                            ...f,
+                                            status: e.target.value as ExameMp["status"],
+                                        }))
+                                    }
+                                    className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm"
+                                >
+                                    {(Object.keys(STATUS_LABEL) as ExameMp["status"][]).map((st) => (
+                                        <option key={st} value={st}>
+                                            {STATUS_LABEL[st]}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
+
+                        {editando && (
+                            <div className="space-y-1.5">
+                                <label className="text-xs font-semibold text-[#4f665a]">
+                                    Resumo do resultado
+                                </label>
+                                <Textarea
+                                    value={form.resultadoResumo}
+                                    onChange={(e) =>
+                                        setForm((f) => ({ ...f, resultadoResumo: e.target.value }))
+                                    }
+                                    rows={2}
+                                    placeholder="Opcional. Ex.: tudo normal, colesterol um pouco alto…"
+                                />
+                            </div>
+                        )}
+
+                        <div className="rounded-xl border-2 border-dashed border-[#5ba58c] bg-[#f4fbf8] p-3 space-y-2">
+                            <p className="text-sm font-bold text-[#255f4f] flex items-center gap-1.5">
+                                <Paperclip className="h-4 w-4" />
+                                Anexe o pedido ou o resultado
+                            </p>
+                            <p className="text-xs text-[#4f665a]">
+                                PDF ou foto, já aqui. Se preferir, anexe depois pelo botão
+                                “Anexar laudo ou pedido” no exame.
+                            </p>
+                            <div className="flex gap-2 flex-wrap">
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => formArquivoRef.current?.click()}
+                                >
+                                    <Paperclip className="mr-1.5 h-4 w-4" /> Escolher arquivo
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="sm:hidden"
+                                    onClick={() => formCameraRef.current?.click()}
+                                >
+                                    <Camera className="mr-1.5 h-4 w-4" /> Tirar foto
+                                </Button>
+                            </div>
+                            {pendentes.length > 0 && (
+                                <ul className="space-y-1">
+                                    {pendentes.map((f, i) => (
+                                        <li
+                                            key={`${f.name}-${i}`}
+                                            className="flex items-center gap-2 text-xs text-[#255f4f] bg-white rounded-lg px-2 py-1.5"
+                                        >
+                                            <span className="flex-1 min-w-0 truncate">{f.name}</span>
+                                            <button
+                                                type="button"
+                                                aria-label={`Tirar ${f.name}`}
+                                                onClick={() =>
+                                                    setPendentes((atual) =>
+                                                        atual.filter((_, j) => j !== i)
+                                                    )
+                                                }
+                                                className="p-1 text-[#9db4aa] hover:text-rose-500"
+                                            >
+                                                <X className="h-3.5 w-3.5" />
+                                            </button>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            <input
+                                ref={formArquivoRef}
+                                type="file"
+                                accept="application/pdf,image/*"
+                                multiple
+                                className="hidden"
+                                onChange={escolherNoForm}
+                            />
+                            <input
+                                ref={formCameraRef}
+                                type="file"
+                                accept="image/*"
+                                capture="environment"
+                                className="hidden"
+                                onChange={escolherNoForm}
+                            />
+                        </div>
 
                         <div className="flex gap-2 pt-1">
                             <Button

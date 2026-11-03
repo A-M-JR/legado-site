@@ -52,8 +52,8 @@ export const MP_NAV_ITEMS: {
         icon: Activity,
     },
     {
-        label: "Minha família",
-        shortLabel: "Família",
+        label: "Minhas mensagens",
+        shortLabel: "Mensagens",
         path: "/medicina-preventiva/familia",
         icon: Users,
     },
