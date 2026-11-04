@@ -27,6 +27,7 @@ import {
 import NovoParceiro from "./NovoParceiro";
 import EditarParceiro from "./EditarParceiro";
 import GerenciarModulos from "./GerenciarModulos";
+import { abrirContrato } from "./contrato";
 
 interface Parceiro {
     id: string;
@@ -235,15 +236,14 @@ export default function ParceirosPage() {
                                         </TableCell>
                                         <TableCell>
                                             {parceiro.contrato_url ? (
-                                                <a
-                                                    href={parceiro.contrato_url}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
+                                                <button
+                                                    type="button"
+                                                    onClick={() => abrirContrato(parceiro.contrato_url!)}
                                                     className="flex items-center gap-1 text-sm text-blue-600 hover:underline"
                                                 >
                                                     <FileText className="h-4 w-4" />
                                                     Ver contrato
-                                                </a>
+                                                </button>
                                             ) : (
                                                 <span className="text-xs text-gray-400">
                                                     Sem contrato

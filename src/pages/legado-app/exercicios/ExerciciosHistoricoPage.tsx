@@ -91,11 +91,14 @@ export default function ExerciciosHistoricoPage() {
   const [categoria, setCategoria] = useState<"" | Categoria>("");
 
   useEffect(() => {
+    // Trocar o período rápido: a resposta antiga não pode sobrescrever a nova.
+    let ignorar = false;
     (async () => {
       setLoading(true);
 
       const { data: userRes, error: userErr } = await supabase.auth.getUser();
       if (userErr) console.error("auth.getUser error:", userErr);
+      if (ignorar) return;
       const user = userRes?.user;
       if (!user) {
         setItens([]);
@@ -137,11 +140,15 @@ export default function ExerciciosHistoricoPage() {
       }
 
       const { data, error } = await query;
+      if (ignorar) return;
       if (error) console.error("Historico select error:", error);
 
       setItens((data as unknown as Realizado[]) || []);
       setLoading(false);
     })();
+    return () => {
+      ignorar = true;
+    };
   }, [periodo]);
 
   const filtrados = useMemo(() => {
@@ -179,7 +186,8 @@ export default function ExerciciosHistoricoPage() {
     a.href = url;
     a.download = "historico_exercicios.csv";
     a.click();
-    URL.revokeObjectURL(url);
+    // Revogar na hora cancelava o download em alguns navegadores (Safari/Firefox).
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   return (

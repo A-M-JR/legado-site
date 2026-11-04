@@ -1,5 +1,11 @@
 const TZ = "America/Sao_Paulo";
 
+/** Hoje em Brasília, "YYYY-MM-DD" (depois das 21h o UTC já é amanhã; aqui não). */
+export function hojeSP(agora: Date = new Date()): string {
+    // en-CA formata como YYYY-MM-DD.
+    return agora.toLocaleDateString("en-CA", { timeZone: TZ });
+}
+
 /** "2026-08-20T14:30:00Z" -> "20/08/2026 14:30" */
 export function fmtDataHora(iso: string): string {
     if (!iso) return "";

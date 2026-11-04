@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
     Pill,
     Plus,
@@ -33,10 +33,11 @@ import { MiDatePicker } from "@/modules/melhor-idade/components/MiDatePicker";
 import { receitasService } from "../services/receitasService";
 import { consultasService } from "../services/consultasService";
 import { MP_RECEITAS_FOLDER, MP_STORAGE_BUCKET, isFotoValida } from "../lib/storage";
+import { getMpScope } from "../services/mpScope";
+import { ImgArquivo, RECEITAS_BUCKET } from "@/lib/arquivoPrivado";
 import {
     fmtData,
     fmtDataHora,
-    fmtHora,
     rotuloRelativo,
     isoParaInputLocal,
     inputLocalParaIso,
@@ -132,10 +133,38 @@ export default function ReceitasConsultasPage() {
     const [formConsulta, setFormConsulta] = useState(CONSULTA_FORM_INICIAL);
     const [salvandoConsulta, setSalvandoConsulta] = useState(false);
 
+    const [carregando, setCarregando] = useState(true);
+    const [erroLista, setErroLista] = useState(false);
+    // Muda a cada abertura/fechamento do modal: upload de foto que termina depois disso é descartado
+    // (antes, a foto podia cair na receita aberta em seguida).
+    const uploadIdRef = useRef(0);
+
+    function carregar() {
+        setCarregando(true);
+        setErroLista(false);
+        Promise.all([receitasService.list(), consultasService.list()])
+            .then(([r, c]) => {
+                setReceitas(r);
+                setConsultas(c);
+            })
+            .catch(() => setErroLista(true))
+            .finally(() => setCarregando(false));
+    }
+
     useEffect(() => {
-        receitasService.list().then(setReceitas);
-        consultasService.list().then(setConsultas);
+        carregar();
     }, []);
+
+    /** null = gravou, mas recarregar falhou: tenta recarregar tudo. */
+    function aplicarReceitas(lista: ReceitaMp[] | null) {
+        if (lista) setReceitas(lista);
+        else carregar();
+    }
+
+    function aplicarConsultas(lista: ConsultaMp[] | null) {
+        if (lista) setConsultas(lista);
+        else carregar();
+    }
 
     const temDadosManuais =
         !!editandoId &&
@@ -147,6 +176,8 @@ export default function ReceitasConsultasPage() {
     const passadas = consultasService.passadas(consultas);
 
     function abrirNova() {
+        uploadIdRef.current++;
+        setEnviandoFoto(false);
         setEditandoId(null);
         setForm(FORM_INICIAL);
         setModalReceita(true);
@@ -156,6 +187,8 @@ export default function ReceitasConsultasPage() {
         const preset = FREQUENCIA_OPCOES.includes(
             r.frequencia as (typeof FREQUENCIA_OPCOES)[number]
         );
+        uploadIdRef.current++;
+        setEnviandoFoto(false);
         setEditandoId(r.id);
         setForm({
             medicamento: r.medicamento,
@@ -177,18 +210,29 @@ export default function ReceitasConsultasPage() {
         if (!file) return;
         e.target.value = "";
 
+        const meuUpload = ++uploadIdRef.current;
         setEnviandoFoto(true);
+        let motivo = "";
+        // Foto de receita vai para o bucket privado (LGPD): o banco guarda o caminho e a tela
+        // gera URL assinada. Conta sem titular não passa nas regras do bucket e segue no público.
+        const titularId = (await getMpScope().catch(() => null))?.titularId;
         const url = await uploadImagem({
             file,
-            folder: MP_RECEITAS_FOLDER,
-            bucket: MP_STORAGE_BUCKET,
+            ...(titularId
+                ? { folder: `${titularId}/receitas-mp`, bucket: RECEITAS_BUCKET, devolverCaminho: true }
+                : { folder: MP_RECEITAS_FOLDER, bucket: MP_STORAGE_BUCKET }),
+            // Receita precisa ser legível na foto ampliada (512px, o padrão de avatar, ficava ilegível).
+            maxWidthOrHeight: 1600,
+            maxSizeMB: 1.5,
+            onErro: (m) => (motivo = m),
         });
+        if (meuUpload !== uploadIdRef.current) return; // modal fechado ou outra receita aberta
         setEnviandoFoto(false);
 
         if (!url) {
             toast({
                 title: "Erro no upload",
-                description: "Não foi possível enviar a foto da receita.",
+                description: motivo || "Não foi possível enviar a foto da receita.",
                 variant: "destructive",
             });
             return;
@@ -227,6 +271,7 @@ export default function ReceitasConsultasPage() {
 
         setSalvando(true);
         try {
+            const original = editandoId ? receitas.find((r) => r.id === editandoId) : undefined;
             const payload = {
                 medicamento: form.medicamento.trim(),
                 dosagem: form.dosagem.trim(),
@@ -235,13 +280,21 @@ export default function ReceitasConsultasPage() {
                 validade: form.validade,
                 medico: form.medico.trim(),
                 especialidade: form.especialidade.trim(),
-                dataConsulta: form.inicio ? dataISOParaBR(form.inicio) : "",
+                // Na edição, só mexe na data da consulta se o início mudou (receitas antigas têm essa
+                // data em campo próprio, que antes era apagado ao editar qualquer coisa).
+                dataConsulta:
+                    original && form.inicio === (original.inicio ? original.inicio.slice(0, 10) : "")
+                        ? original.dataConsulta
+                        : form.inicio
+                          ? dataISOParaBR(form.inicio)
+                          : "",
                 fotoUrl: isFotoValida(form.fotoUrl) ? form.fotoUrl : undefined,
-                ativa: true,
+                // Editar não reativa uma receita arquivada.
+                ativa: original ? original.ativa : true,
                 observacoes: form.observacoes.trim(),
             };
 
-            setReceitas(
+            aplicarReceitas(
                 editandoId
                     ? await receitasService.update(editandoId, payload)
                     : await receitasService.add(payload)
@@ -264,7 +317,7 @@ export default function ReceitasConsultasPage() {
 
     async function alternarAtiva(r: ReceitaMp) {
         try {
-            setReceitas(await receitasService.setAtiva(r.id, !r.ativa));
+            aplicarReceitas(await receitasService.setAtiva(r.id, !r.ativa));
             toast({ title: r.ativa ? "Receita arquivada" : "Receita reativada" });
         } catch (err) {
             toast({
@@ -317,7 +370,7 @@ export default function ReceitasConsultasPage() {
                 observacoes: formConsulta.observacoes.trim(),
             };
 
-            setConsultas(
+            aplicarConsultas(
                 editandoConsultaId
                     ? await consultasService.update(editandoConsultaId, payload)
                     : await consultasService.add(payload)
@@ -341,7 +394,7 @@ export default function ReceitasConsultasPage() {
     async function removerConsulta(c: ConsultaMp) {
         if (!window.confirm("Remover esta consulta?")) return;
         try {
-            setConsultas(await consultasService.remove(c.id));
+            aplicarConsultas(await consultasService.remove(c.id));
             toast({ title: "Consulta removida" });
         } catch (err) {
             toast({
@@ -362,8 +415,8 @@ export default function ReceitasConsultasPage() {
                             onClick={() => setFotoAmpliada(r.fotoUrl!)}
                             className="shrink-0"
                         >
-                            <img
-                                src={r.fotoUrl}
+                            <ImgArquivo
+                                valor={r.fotoUrl}
                                 alt={r.medicamento ? `Receita de ${r.medicamento}` : "Foto da receita"}
                                 className="h-14 w-14 rounded-xl object-cover border border-[#e6efe9]"
                             />
@@ -468,7 +521,7 @@ export default function ReceitasConsultasPage() {
                         )}
                         <p className="text-xs text-[#4f665a] mt-1 flex items-center gap-1.5">
                             <Clock className="h-3.5 w-3.5 text-[#9db4aa]" />
-                            {fmtDataHora(c.dataHora)} ({fmtHora(c.dataHora)})
+                            {fmtDataHora(c.dataHora)}
                         </p>
                         {c.local && (
                             <p className="text-xs text-[#4f665a] mt-0.5 flex items-center gap-1.5">
@@ -514,6 +567,22 @@ export default function ReceitasConsultasPage() {
                 subtitle="Suas receitas em um lugar só e a agenda que a clínica marcou para você."
             />
 
+            {carregando && receitas.length === 0 && consultas.length === 0 && (
+                <MiCard variant="soft" className="p-6 flex justify-center">
+                    <Loader2 className="h-6 w-6 animate-spin text-[#9db4aa]" />
+                </MiCard>
+            )}
+            {erroLista && !carregando && (
+                <MiCard variant="soft" className="p-6 text-center space-y-3">
+                    <p className="text-sm text-[#6b8c7d]">
+                        Não foi possível carregar suas receitas e consultas. Confira a internet.
+                    </p>
+                    <Button variant="outline" size="sm" onClick={carregar}>
+                        Tentar de novo
+                    </Button>
+                </MiCard>
+            )}
+
             <Tabs defaultValue="consultas">
                 <TabsList className="grid w-full grid-cols-2">
                     <TabsTrigger value="consultas">Consultas</TabsTrigger>
@@ -540,7 +609,7 @@ export default function ReceitasConsultasPage() {
 
                     <section className="space-y-2">
                         <h2 className="text-base font-bold text-[#255f4f]">Próximas</h2>
-                        {futuras.length === 0 ? (
+                        {futuras.length === 0 && (carregando || erroLista) ? null : futuras.length === 0 ? (
                             <MiCard variant="soft" className="p-6 text-center">
                                 <CalendarX className="h-6 w-6 mx-auto text-[#9db4aa]" />
                                 <p className="text-sm text-[#6b8c7d] mt-2">
@@ -575,7 +644,7 @@ export default function ReceitasConsultasPage() {
                         </Button>
                     </div>
 
-                    {ativas.length === 0 && inativas.length === 0 ? (
+                    {receitas.length === 0 && (carregando || erroLista) ? null : ativas.length === 0 && inativas.length === 0 ? (
                         <MiCard variant="soft" className="p-8 text-center">
                             <p className="text-sm text-[#6b8c7d]">
                                 Nenhuma receita cadastrada. Tire uma foto da receita e guarde aqui.
@@ -597,7 +666,17 @@ export default function ReceitasConsultasPage() {
                 </TabsContent>
             </Tabs>
 
-            <Dialog open={modalReceita} onOpenChange={setModalReceita}>
+            <Dialog
+                open={modalReceita}
+                onOpenChange={(aberto) => {
+                    if (salvando) return;
+                    if (!aberto) {
+                        uploadIdRef.current++; // descarta upload de foto em andamento
+                        setEnviandoFoto(false);
+                    }
+                    setModalReceita(aberto);
+                }}
+            >
                 <DialogContent className="sm:max-w-[560px] max-h-[90vh] overflow-y-auto">
                     <DialogHeader>
                         <DialogTitle className="text-[#255f4f]">
@@ -616,8 +695,8 @@ export default function ReceitasConsultasPage() {
                             </label>
                             <label className="cursor-pointer flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#9fd0bd] bg-[#f4faf7] px-4 py-6 text-center text-[#255f4f]">
                                 {form.fotoUrl ? (
-                                    <img
-                                        src={form.fotoUrl}
+                                    <ImgArquivo
+                                        valor={form.fotoUrl}
                                         alt="Prévia da receita"
                                         className="max-h-48 rounded-xl object-contain border border-[#e6efe9]"
                                     />
@@ -765,7 +844,12 @@ export default function ReceitasConsultasPage() {
                                 type="button"
                                 variant="outline"
                                 className="flex-1"
-                                onClick={() => setModalReceita(false)}
+                                disabled={salvando}
+                                onClick={() => {
+                                    uploadIdRef.current++;
+                                    setEnviandoFoto(false);
+                                    setModalReceita(false);
+                                }}
                             >
                                 Cancelar
                             </Button>
@@ -943,8 +1027,8 @@ export default function ReceitasConsultasPage() {
                         <DialogDescription>Imagem ampliada</DialogDescription>
                     </DialogHeader>
                     {fotoAmpliada && (
-                        <img
-                            src={fotoAmpliada}
+                        <ImgArquivo
+                            valor={fotoAmpliada}
                             alt="Receita ampliada"
                             className="w-full rounded-xl"
                         />

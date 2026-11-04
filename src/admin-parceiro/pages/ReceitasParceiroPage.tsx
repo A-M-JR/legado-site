@@ -13,6 +13,7 @@ import { fmtData } from "@/modules/medicina-preventiva/lib/datas";
 import type { ReceitaMp } from "@/modules/medicina-preventiva/types";
 import { getParceiroScope, listPacientes, type PacienteResumo } from "../services/parceiroScope";
 import { receitasParceiroService } from "../services/receitasParceiroService";
+import { ImgArquivo } from "@/lib/arquivoPrivado";
 
 export default function ReceitasParceiroPage() {
     const [pacientes, setPacientes] = useState<PacienteResumo[]>([]);
@@ -66,8 +67,8 @@ export default function ReceitasParceiroPage() {
                     <div className="flex items-start gap-3">
                         {r.fotoUrl ? (
                             <button type="button" onClick={() => setFotoAmpliada(r.fotoUrl!)} className="shrink-0">
-                                <img
-                                    src={r.fotoUrl}
+                                <ImgArquivo
+                                    valor={r.fotoUrl}
                                     alt={`Receita de ${r.medicamento}`}
                                     className="h-14 w-14 rounded-xl object-cover border border-[#e6efe9]"
                                 />
@@ -190,7 +191,7 @@ export default function ReceitasParceiroPage() {
                         <DialogDescription>Imagem ampliada</DialogDescription>
                     </DialogHeader>
                     {fotoAmpliada && (
-                        <img src={fotoAmpliada} alt="Receita ampliada" className="w-full rounded-xl" />
+                        <ImgArquivo valor={fotoAmpliada} alt="Receita ampliada" className="w-full rounded-xl" />
                     )}
                 </DialogContent>
             </Dialog>

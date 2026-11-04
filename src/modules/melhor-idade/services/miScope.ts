@@ -1,30 +1,54 @@
 import { supabase } from "@/lib/supabaseClient";
+import { usuarioAtual } from "@/lib/sessao";
 
 export type MiScope = {
     titularId: string | null;
     authId: string;
 };
 
+/**
+ * Tabela inexistente (migration não rodou). Só nesse caso vale cair no localStorage: antes qualquer
+ * erro (rede, permissão) contava como "sem banco" e o perfil voltava vazio, abrindo o cadastro inicial.
+ */
+export function tabelaAusente(error: { code?: string; message?: string } | null): boolean {
+    if (!error) return false;
+    const msg = error.message?.toLowerCase() ?? "";
+    return (
+        error.code === "PGRST205" ||
+        error.code === "42P01" ||
+        msg.includes("could not find the table") ||
+        /relation .* does not exist/.test(msg)
+    );
+}
+
+export const SEM_SESSAO = "Sessão expirada. Saia e entre de novo na sua conta.";
+// Update/delete barrado pela permissão do banco não dá erro: só não muda nenhuma linha.
+export const NAO_SALVOU = "Não foi possível salvar. Tente de novo.";
+export const NAO_EXCLUIU = "Não foi possível excluir. Tente de novo.";
+
 export async function getMiScope(): Promise<MiScope | null> {
-    const {
-        data: { user },
-    } = await supabase.auth.getUser();
+    // Sem resposta do servidor, vale a sessão salva no aparelho (antes virava "sem login"
+    // e o perfil local vazio abria o cadastro inicial).
+    const user = await usuarioAtual(supabase.auth);
     if (!user) return null;
 
-    const { data: ua } = await supabase
+    // Erro aqui não pode virar "sem titular": tudo passaria a ler/gravar pelo auth_id errado.
+    const { data: ua, error: erroUa } = await supabase
         .from("usuarios_app")
         .select("titular_id")
         .eq("auth_id", user.id)
         .maybeSingle();
+    if (erroUa) throw new Error(erroUa.message);
 
     let titularId = ua?.titular_id ?? null;
 
     if (!titularId) {
-        const { data: titular } = await supabase
+        const { data: titular, error: erroTitular } = await supabase
             .from("titulares")
             .select("id")
             .eq("auth_id", user.id)
             .maybeSingle();
+        if (erroTitular) throw new Error(erroTitular.message);
         titularId = titular?.id ?? null;
     }
 
@@ -54,10 +78,18 @@ function formatDataBR(iso: string | null | undefined): string {
     return `${d}/${m}/${y}`;
 }
 
-function formatDataISO(br: string): string {
-    const [d, m, y] = br.split("/");
-    if (!d || !m || !y) return br;
-    return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
+/** "dd/mm/aaaa" -> "aaaa-mm-dd"; vazio vira null (coluna DATE não aceita ""). Data inválida lança erro. */
+export function dataNascimentoISO(br: string): string | null {
+    const texto = br.trim();
+    if (!texto) return null;
+    const m = texto.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (!m) throw new Error("Data de nascimento inválida. Use dia/mês/ano, por exemplo 05/03/1950.");
+    const [, d, mes, y] = m;
+    const dt = new Date(Number(y), Number(mes) - 1, Number(d));
+    if (dt.getFullYear() !== Number(y) || dt.getMonth() !== Number(mes) - 1 || dt.getDate() !== Number(d)) {
+        throw new Error("Data de nascimento inválida. Confira o dia e o mês.");
+    }
+    return `${y}-${mes.padStart(2, "0")}-${d.padStart(2, "0")}`;
 }
 
 async function fetchTitularRow(scope: MiScope) {
@@ -128,8 +160,11 @@ export async function updateContaDados(dados: {
     cpf: string;
     dataNascimento: string;
 }): Promise<void> {
+    // Valida antes de qualquer gravação.
+    const dataNascimento = dataNascimentoISO(dados.dataNascimento);
+
     const scope = await getMiScope();
-    if (!scope) throw new Error("Sessão inválida.");
+    if (!scope) throw new Error(SEM_SESSAO);
 
     const row = await fetchTitularRow(scope);
     if (!row?.id) throw new Error("Conta não encontrada.");
@@ -137,16 +172,18 @@ export async function updateContaDados(dados: {
         throw new Error("Você não tem permissão para alterar estes dados.");
     }
 
-    const { error } = await supabase
+    const { data, error } = await supabase
         .from("titulares")
         .update({
             telefone: dados.telefone,
             cpf: dados.cpf || null,
-            data_nascimento: formatDataISO(dados.dataNascimento),
+            data_nascimento: dataNascimento,
         })
-        .eq("id", row.id);
+        .eq("id", row.id)
+        .select("id");
 
     if (error) throw new Error(error.message);
+    if (!data?.length) throw new Error(NAO_SALVOU);
 }
 
 export function scopePayload(scope: MiScope) {

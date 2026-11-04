@@ -1,6 +1,6 @@
 import { supabase } from "@/lib/supabaseClient";
 import type { HumorTipo, MiProfile, PessoaRede } from "../types";
-import { applyScope, getMiScope, getTitularConta, scopePayload } from "./miScope";
+import { applyScope, getMiScope, getTitularConta, scopePayload, tabelaAusente } from "./miScope";
 import { redeService } from "./redeService";
 import { dedupeRede } from "../lib/redeUtils";
 import { readStorage, writeStorage } from "./storage";
@@ -13,17 +13,9 @@ const DEFAULT_PROFILE: MiProfile = {
     rede: [],
 };
 
-function isDbUnavailable(error: { code?: string; message?: string } | null): boolean {
-    if (!error) return false;
-    const msg = error.message?.toLowerCase() ?? "";
-    return (
-        error.code === "PGRST205" ||
-        error.code === "42P01" ||
-        msg.includes("mi_perfis") ||
-        msg.includes("does not exist") ||
-        msg.includes("could not find")
-    );
-}
+// Só tabela inexistente cai no localStorage. Antes erro de rede/permissão também caía, o perfil
+// local (vazio) abria o cadastro inicial e concluir apagava a família do banco.
+const isDbUnavailable = tabelaAusente;
 
 function mapRow(row: Record<string, unknown>): MiProfile {
     return {
@@ -86,10 +78,12 @@ async function enrichWithTitularFoto(profile: MiProfile): Promise<MiProfile> {
         return saveLocal(enriched);
     }
 
-    await supabase
+    // Só copia a foto da conta para o perfil; se não gravar, a tela mostra a foto do mesmo jeito.
+    const { error: erroFoto } = await supabase
         .from("mi_perfis")
         .update({ foto_url: fotoUrl, updated_at: new Date().toISOString() })
         .eq("id", existing.id);
+    if (erroFoto) console.warn("mi_perfis foto:", erroFoto.message);
 
     return enriched;
 }
@@ -97,6 +91,17 @@ async function enrichWithTitularFoto(profile: MiProfile): Promise<MiProfile> {
 async function attachRede(profile: MiProfile): Promise<MiProfile> {
     const rede = await redeService.list();
     return { ...profile, rede };
+}
+
+/**
+ * Rede escolhida no cadastro inicial. Sem ninguém novo, não mexe no banco (antes sincronizava a
+ * lista vazia e apagava toda a família já cadastrada). Com gente nova, soma a quem já existe.
+ */
+async function syncRedeOnboarding(rede: PessoaRede[]): Promise<PessoaRede[]> {
+    const novas = rede.filter((p) => p.nome.trim());
+    const atuais = await redeService.list();
+    if (!novas.length) return atuais;
+    return redeService.sync(dedupeRede([...atuais, ...novas]));
 }
 
 export const profileService = {
@@ -108,8 +113,9 @@ export const profileService = {
         query = applyScope(query, scope);
 
         const { data, error } = await query.maybeSingle();
-        if (!error && data) return attachRede(await enrichWithTitularFoto(mapRow(data)));
-        if (isDbUnavailable(error)) return attachRede(await enrichWithTitularFoto(getLocal()));
+        // Falha ao ler não é "perfil novo": a tela mostra "tentar de novo", nunca o cadastro inicial.
+        if (error && !isDbUnavailable(error)) throw new Error(error.message);
+        if (data) return attachRede(await enrichWithTitularFoto(mapRow(data)));
         return attachRede(await enrichWithTitularFoto(getLocal()));
     },
 
@@ -130,7 +136,7 @@ export const profileService = {
 
         const scope = await getMiScope();
         if (!scope) {
-            const synced = await redeService.sync(data.rede);
+            const synced = await syncRedeOnboarding(data.rede);
             return saveLocal({ ...profile, rede: synced });
         }
 
@@ -150,9 +156,10 @@ export const profileService = {
         const { data: existing, error: existingError } = await existingQuery.maybeSingle();
 
         if (isDbUnavailable(existingError)) {
-            const synced = await redeService.sync(data.rede);
+            const synced = await syncRedeOnboarding(data.rede);
             return saveLocal({ ...profile, rede: synced });
         }
+        if (existingError) throw new Error(existingError.message);
 
         if (existing?.id) {
             const { data: updated, error } = await supabase
@@ -163,11 +170,11 @@ export const profileService = {
                 .single();
             if (!error && updated) {
                 const saved = mapRow(updated);
-                saved.rede = await redeService.sync(data.rede);
+                saved.rede = await syncRedeOnboarding(data.rede);
                 return saved;
             }
             if (isDbUnavailable(error)) {
-                const synced = await redeService.sync(data.rede);
+                const synced = await syncRedeOnboarding(data.rede);
                 return saveLocal({ ...profile, rede: synced });
             }
             throw new Error(error?.message || "Não foi possível atualizar o perfil.");
@@ -181,11 +188,11 @@ export const profileService = {
 
         if (!error && created) {
             const saved = mapRow(created);
-            saved.rede = await redeService.sync(data.rede);
+            saved.rede = await syncRedeOnboarding(data.rede);
             return saved;
         }
         if (isDbUnavailable(error)) {
-            const synced = await redeService.sync(data.rede);
+            const synced = await syncRedeOnboarding(data.rede);
             return saveLocal({ ...profile, rede: synced });
         }
         throw new Error(error?.message || "Não foi possível salvar o perfil.");
@@ -218,17 +225,19 @@ export const profileService = {
         const { data: existing, error: existingError } = await existingQuery.maybeSingle();
 
         if (isDbUnavailable(existingError)) return saveLocal(updated);
+        if (existingError) throw new Error(existingError.message);
 
+        // Erro de gravação lança (antes salvava só no aparelho, calado, e a família não via o humor).
         if (existing?.id) {
             const { data: row, error } = await supabase
                 .from("mi_perfis")
                 .update(payload)
                 .eq("id", existing.id)
                 .select("*")
-                .single();
-            if (!error && row) return mapRow(row);
+                .maybeSingle();
+            if (!error && row) return { ...mapRow(row), rede: current.rede };
             if (isDbUnavailable(error)) return saveLocal(updated);
-            return saveLocal(updated);
+            throw new Error(error?.message || "Não foi possível salvar como você está.");
         }
 
         const { data: created, error } = await supabase
@@ -237,9 +246,9 @@ export const profileService = {
             .select("*")
             .single();
 
-        if (!error && created) return mapRow(created);
+        if (!error && created) return { ...mapRow(created), rede: current.rede };
         if (isDbUnavailable(error)) return saveLocal(updated);
-        return saveLocal(updated);
+        throw new Error(error?.message || "Não foi possível salvar como você está.");
     },
 
     async updateProfile(data: {
@@ -282,6 +291,7 @@ export const profileService = {
                 : await redeService.list();
             return saveLocal({ ...updated, rede: synced });
         }
+        if (existingError) throw new Error(existingError.message);
 
         if (existing?.id) {
             const { data: row, error } = await supabase
@@ -313,7 +323,7 @@ export const profileService = {
 
         if (!error && created) {
             const saved = mapRow(created);
-            if (data.rede) saved.rede = await redeService.sync(data.rede);
+            saved.rede = data.rede ? await redeService.sync(data.rede) : await redeService.list();
             return saved;
         }
         if (isDbUnavailable(error)) {

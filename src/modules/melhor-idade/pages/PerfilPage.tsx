@@ -26,7 +26,13 @@ import { MiDatePicker } from "../components/MiDatePicker";
 import { RedePessoaAvatar } from "../components/RedePessoaAvatar";
 import { MiPageHeader } from "../components/MiPageHeader";
 import { useMelhorIdade } from "../context/MelhorIdadeContext";
-import { getContaDados, updateContaDados, type ContaDados } from "../services/miScope";
+import {
+    dataNascimentoISO as validarDataNascimento,
+    getContaDados,
+    updateContaDados,
+    type ContaDados,
+} from "../services/miScope";
+import { hojeSP } from "@/modules/medicina-preventiva/lib/datas";
 import { RELACOES, dedupeRede } from "../lib/redeUtils";
 import type { PessoaRede } from "../types";
 
@@ -138,6 +144,13 @@ export default function PerfilPage() {
                     setDataNascimentoISO(dataBRParaISO(dados.dataNascimento));
                 }
             })
+            .catch(() =>
+                toast({
+                    title: "Não foi possível carregar os dados da conta",
+                    description: "Confira a internet e abra a tela de novo.",
+                    variant: "destructive",
+                })
+            )
             .finally(() => setCarregando(false));
     }, []);
 
@@ -158,6 +171,7 @@ export default function PerfilPage() {
     async function handleFoto(e: React.ChangeEvent<HTMLInputElement>) {
         const file = e.target.files?.[0];
         if (!file) return;
+        e.target.value = ""; // permite escolher a mesma foto de novo
 
         setFotoPreview(URL.createObjectURL(file));
         setEnviandoFoto(true);
@@ -217,18 +231,36 @@ export default function PerfilPage() {
             return;
         }
 
+        // Valida tudo antes de gravar qualquer coisa (antes a data vazia ia como "" e dava erro
+        // depois do perfil já salvo pela metade).
+        const dataNascimentoBR = dataNascimentoISO ? dataISOParaBR(dataNascimentoISO) : "";
+        if (podeEditarDados) {
+            try {
+                validarDataNascimento(dataNascimentoBR);
+            } catch (err) {
+                toast({
+                    title: "Data de nascimento inválida",
+                    description: err instanceof Error ? err.message : "Escolha a data no calendário.",
+                    variant: "destructive",
+                });
+                setAba("conta");
+                return;
+            }
+        }
+
         setSalvando(true);
         try {
-            const redeValida = dedupeRede(rede.filter((p) => p.nome.trim()));
-            await updateProfile({ nome: nome.trim(), fotoUrl, rede: redeValida });
-
+            // Dados da conta primeiro: é o que mais costuma ser recusado (CPF, permissão).
             if (podeEditarDados) {
                 await updateContaDados({
                     telefone,
                     cpf,
-                    dataNascimento: dataNascimentoISO ? dataISOParaBR(dataNascimentoISO) : "",
+                    dataNascimento: dataNascimentoBR,
                 });
             }
+
+            const redeValida = dedupeRede(rede.filter((p) => p.nome.trim()));
+            await updateProfile({ nome: nome.trim(), fotoUrl, rede: redeValida });
 
             toast({ title: "Perfil atualizado" });
         } catch (err) {
@@ -261,29 +293,38 @@ export default function PerfilPage() {
             return;
         }
 
+        if (salvandoSenha) return;
         setSalvandoSenha(true);
-        const { error: signInError } = await supabase.auth.signInWithPassword({
-            email: conta.email,
-            password: senhaAtual,
-        });
-        if (signInError) {
+        try {
+            const { error: signInError } = await supabase.auth.signInWithPassword({
+                email: conta.email,
+                password: senhaAtual,
+            });
+            if (signInError) {
+                toast({ title: "Senha atual incorreta", variant: "destructive" });
+                return;
+            }
+
+            const { error } = await supabase.auth.updateUser({ password: novaSenha });
+            if (error) {
+                toast({ title: "Erro ao alterar senha", description: error.message, variant: "destructive" });
+                return;
+            }
+
+            setSenhaAtual("");
+            setNovaSenha("");
+            setConfirmarSenha("");
+            toast({ title: "Senha alterada com sucesso" });
+        } catch (err) {
+            // Sem internet o Supabase lança em vez de devolver erro: antes o botão ficava travado.
+            toast({
+                title: "Erro ao alterar senha",
+                description: err instanceof Error ? err.message : "Confira a internet e tente novamente.",
+                variant: "destructive",
+            });
+        } finally {
             setSalvandoSenha(false);
-            toast({ title: "Senha atual incorreta", variant: "destructive" });
-            return;
         }
-
-        const { error } = await supabase.auth.updateUser({ password: novaSenha });
-        setSalvandoSenha(false);
-
-        if (error) {
-            toast({ title: "Erro ao alterar senha", description: error.message, variant: "destructive" });
-            return;
-        }
-
-        setSenhaAtual("");
-        setNovaSenha("");
-        setConfirmarSenha("");
-        toast({ title: "Senha alterada com sucesso" });
     }
 
     if (carregando) {
@@ -486,7 +527,7 @@ export default function PerfilPage() {
                                     value={dataNascimentoISO}
                                     onChange={setDataNascimentoISO}
                                     disabled={!podeEditarDados}
-                                    max={new Date().toISOString().slice(0, 10)}
+                                    max={hojeSP()}
                                 />
                             </label>
                         </div>

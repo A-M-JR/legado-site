@@ -44,21 +44,31 @@ const COLUNAS_HOMENAGEADO = "id, nome, data_nascimento, data_falecimento, imagem
 /** Nome sem espaços nas pontas/duplicados (há cadastros como "Maria Antonia "; quebra o *negrito* do WhatsApp). */
 export const nomeLimpo = limparNome;
 
+/** null = não existe. Falha de rede/servidor lança erro (para a tela não confundir com "não encontrado"). */
 export async function buscarHomenageado(id: string): Promise<Homenageado | null> {
-    const { data } = await supabase.from("dependentes").select(COLUNAS_HOMENAGEADO).eq("id", id).maybeSingle();
-    const { data: titular } = data
-        ? { data: null }
-        : await supabase.from("titulares").select(COLUNAS_HOMENAGEADO).eq("id", id).maybeSingle();
+    const { data, error } = await supabase.from("dependentes").select(COLUNAS_HOMENAGEADO).eq("id", id).maybeSingle();
+    if (error) throw error;
+    let titular: unknown = null;
+    if (!data) {
+        const resp = await supabase.from("titulares").select(COLUNAS_HOMENAGEADO).eq("id", id).maybeSingle();
+        if (resp.error) throw resp.error;
+        titular = resp.data;
+    }
     const pessoa = (data ?? titular) as Homenageado | null;
     return pessoa ? { ...pessoa, nome: nomeLimpo(pessoa.nome) } : null;
 }
 
+/**
+ * null = a nota ainda não foi criada. Falha ao carregar lança erro: antes voltava null e o editor
+ * mostrava o modelo padrão, e "Salvar" apagava a nota de verdade.
+ */
 export async function buscarNota(id: string): Promise<NotaFalecimento | null> {
-    const { data } = await supabase
+    const { data, error } = await supabase
         .from("notas_falecimento")
         .select("homenageado_id, frase, whatsapp_flores, cerimonias")
         .eq("homenageado_id", id)
         .maybeSingle();
+    if (error) throw error;
     if (!data) return null;
     return { ...data, cerimonias: Array.isArray(data.cerimonias) ? data.cerimonias : [] } as NotaFalecimento;
 }

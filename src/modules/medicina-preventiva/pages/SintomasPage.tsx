@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/use-toast";
 import { assinarArquivo, uploadArquivo } from "@/lib/uploadArquivo";
+import { abrirQuandoPronto } from "@/lib/abrirLink";
 import { MiCard } from "@/modules/melhor-idade/components/MiCard";
 import { MiPageHeader } from "@/modules/melhor-idade/components/MiPageHeader";
 import { sintomasService } from "../services/sintomasService";
@@ -148,31 +149,46 @@ export default function SintomasPage() {
         }
     }
 
+    async function marcarEnviado(id: string) {
+        try {
+            await sintomasService.marcarWhatsappEnviado(id);
+            setHistorico(await sintomasService.listRegistros());
+        } catch {
+            // o WhatsApp já abriu; só a marcação "enviado" ficou para trás
+        }
+    }
+
     async function enviarWhatsapp() {
         if (!ultimo || !linkWhatsapp) return;
         window.open(linkWhatsapp, "_blank", "noopener");
-        await sintomasService.marcarWhatsappEnviado(ultimo.id);
-        setHistorico(await sintomasService.listRegistros());
+        await marcarEnviado(ultimo.id);
     }
 
     async function reenviarWhatsapp(registro: RegistroSintoma) {
-        const link = await sintomasService.montarLinkWhatsapp(registro);
-        if (!link) {
+        // A aba abre no toque (o iPhone bloqueava quando abria depois de montar o link).
+        let abriu = false;
+        try {
+            abriu = await abrirQuandoPronto(() => sintomasService.montarLinkWhatsapp(registro));
+        } catch {
+            abriu = false;
+        }
+        if (!abriu) {
             toast({
-                title: "WhatsApp não configurado",
-                description: "A clínica ainda não cadastrou o número da unidade.",
+                title: "Não foi possível abrir o WhatsApp",
+                description: "A clínica pode não ter cadastrado o número da unidade, ou a internet caiu.",
                 variant: "destructive",
             });
             return;
         }
-        window.open(link, "_blank", "noopener");
-        await sintomasService.marcarWhatsappEnviado(registro.id);
-        setHistorico(await sintomasService.listRegistros());
+        // Só marca como enviado se abriu de fato.
+        await marcarEnviado(registro.id);
     }
 
     async function verFoto(path: string) {
-        const url = await assinarArquivo(path);
-        if (url) window.open(url, "_blank", "noopener");
+        const abriu = await abrirQuandoPronto(() => assinarArquivo(path)).catch(() => false);
+        if (!abriu) {
+            toast({ title: "Não foi possível abrir a foto", description: "Tente de novo.", variant: "destructive" });
+        }
     }
 
     return (
@@ -310,7 +326,6 @@ export default function SintomasPage() {
                                 <input
                                     type="file"
                                     accept="image/*"
-                                    capture="environment"
                                     className="hidden"
                                     onChange={handleFoto}
                                 />

@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "@/hooks/use-toast";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
-import { uploadArquivo, validarTipo } from "@/lib/uploadArquivo";
+import { removerArquivo, uploadArquivo, validarTipo } from "@/lib/uploadArquivo";
 import { MiCard, MiFilterPills } from "@/modules/melhor-idade/components/MiCard";
 import { MiPageHeader } from "@/modules/melhor-idade/components/MiPageHeader";
 import { MiDatePicker } from "@/modules/melhor-idade/components/MiDatePicker";
@@ -101,6 +101,11 @@ async function enviarArquivos(files: File[]) {
     return { enviados, falhas };
 }
 
+/** Upload deu certo mas a gravação no exame falhou: apaga os arquivos para não ficarem órfãos. */
+async function descartarEnviados(enviados: ExameArquivo[]) {
+    await Promise.all(enviados.map((a) => removerArquivo(a.path).catch(() => undefined)));
+}
+
 function avisarFalhas(falhas: string[]) {
     if (!falhas.length) return;
     toast({
@@ -119,17 +124,42 @@ export default function ExamesPage() {
     const [editando, setEditando] = useState<ExameMp | null>(null);
     const [pendentes, setPendentes] = useState<File[]>([]);
     const [salvando, setSalvando] = useState(false);
-    const [anexandoId, setAnexandoId] = useState<string | null>(null);
+    // Exames com envio em andamento (um Set: dá para anexar em dois exames ao mesmo tempo).
+    const [enviandoIds, setEnviandoIds] = useState<Set<string>>(new Set());
     const [removendoPath, setRemovendoPath] = useState<string | null>(null);
     const [visualizando, setVisualizando] = useState<ExameArquivo | null>(null);
+    const [carregando, setCarregando] = useState(true);
+    const [erroLista, setErroLista] = useState(false);
     const inputRef = useRef<HTMLInputElement>(null);
     const cameraRef = useRef<HTMLInputElement>(null);
     const formArquivoRef = useRef<HTMLInputElement>(null);
     const formCameraRef = useRef<HTMLInputElement>(null);
+    // Exame que pediu o seletor. Não vira "enviando" até chegar arquivo: no iPhone, cancelar o
+    // seletor não dispara change e o botão ficava com spinner para sempre.
+    const alvoAnexoRef = useRef<string | null>(null);
+
+    function carregar() {
+        setCarregando(true);
+        setErroLista(false);
+        examesService
+            .list()
+            .then(setExames)
+            .catch(() => setErroLista(true))
+            .finally(() => setCarregando(false));
+    }
 
     useEffect(() => {
-        examesService.list().then(setExames);
+        carregar();
     }, []);
+
+    function marcarEnvio(id: string, ativo: boolean) {
+        setEnviandoIds((atual) => {
+            const novo = new Set(atual);
+            if (ativo) novo.add(id);
+            else novo.delete(id);
+            return novo;
+        });
+    }
 
     const filtrados = exames.filter((e) => {
         if (filtro === "pendentes") return e.status === "solicitado" || e.status === "agendado";
@@ -181,10 +211,14 @@ export default function ExamesPage() {
         if (!form.nomeExame.trim() || salvando) return;
 
         setSalvando(true);
+        let enviados: ExameArquivo[] = [];
+        let gravou = false;
         try {
-            const { enviados, falhas } = pendentes.length
+            const resultado = pendentes.length
                 ? await enviarArquivos(pendentes)
                 : { enviados: [] as ExameArquivo[], falhas: [] as string[] };
+            enviados = resultado.enviados;
+            const { falhas } = resultado;
             const enviadoEm = new Date().toISOString();
             const novosArquivos = enviados.map((a) => ({
                 ...a,
@@ -213,17 +247,18 @@ export default function ExamesPage() {
                               observacoes: dados.observacoes,
                           }
                         : dados;
-                setExames(
-                    await examesService.update(editando.id, {
-                        ...campos,
-                        status: form.status,
-                        ...(novosArquivos.length
-                            ? { arquivos: [...editando.arquivos, ...novosArquivos] }
-                            : {}),
-                    })
-                );
+                let lista = await examesService.update(editando.id, { ...campos, status: form.status });
+                gravou = true;
+                // Anexos à parte, somados à lista atual do banco: a do modal pode estar velha
+                // (a clínica pode ter mandado um laudo enquanto o modal estava aberto).
+                if (enviados.length) {
+                    gravou = false;
+                    lista = await examesService.anexarVarios(editando.id, enviados);
+                    gravou = true;
+                }
+                aplicarLista(lista);
             } else {
-                setExames(
+                aplicarLista(
                     await examesService.add({
                         ...dados,
                         status: novosArquivos.length
@@ -234,6 +269,7 @@ export default function ExamesPage() {
                         arquivos: novosArquivos,
                     })
                 );
+                gravou = true;
             }
             avisarFalhas(falhas);
             toast({ title: editando ? "Exame atualizado" : "Exame cadastrado" });
@@ -242,6 +278,9 @@ export default function ExamesPage() {
             setEditando(null);
             setModalNovo(false);
         } catch (err) {
+            // Os arquivos escolhidos continuam em `pendentes` para tentar de novo; os já enviados
+            // são apagados para não duplicar nem ficar órfãos no storage.
+            if (!gravou && enviados.length) await descartarEnviados(enviados);
             toast({
                 title: "Erro ao salvar",
                 description: err instanceof Error ? err.message : "Tente novamente.",
@@ -252,24 +291,34 @@ export default function ExamesPage() {
         }
     }
 
+    /** Lista devolvida depois de gravar; null = gravou, mas recarregar falhou → tenta de novo. */
+    function aplicarLista(lista: ExameMp[] | null) {
+        if (lista) setExames(lista);
+        else carregar();
+    }
+
     function pedirArquivo(exameId: string, camera = false) {
-        setAnexandoId(exameId);
+        alvoAnexoRef.current = exameId;
         (camera ? cameraRef : inputRef).current?.click();
     }
 
     async function anexar(e: React.ChangeEvent<HTMLInputElement>) {
         const files = Array.from(e.target.files ?? []);
-        const exameId = anexandoId;
+        const exameId = alvoAnexoRef.current;
+        alvoAnexoRef.current = null;
         e.target.value = "";
-        if (!files.length || !exameId) {
-            setAnexandoId(null);
-            return;
-        }
+        if (!files.length || !exameId) return;
 
+        marcarEnvio(exameId, true);
+        let enviados: ExameArquivo[] = [];
         try {
-            const { enviados, falhas } = await enviarArquivos(files);
+            const resultado = await enviarArquivos(files);
+            enviados = resultado.enviados;
+            const { falhas } = resultado;
             if (enviados.length) {
-                setExames(await examesService.anexarVarios(exameId, enviados));
+                const lista = await examesService.anexarVarios(exameId, enviados);
+                enviados = [];
+                aplicarLista(lista);
                 toast({
                     title:
                         enviados.length === 1
@@ -279,13 +328,14 @@ export default function ExamesPage() {
             }
             avisarFalhas(falhas);
         } catch (err) {
+            if (enviados.length) await descartarEnviados(enviados);
             toast({
                 title: "Erro ao anexar",
                 description: err instanceof Error ? err.message : "Tente novamente.",
                 variant: "destructive",
             });
         } finally {
-            setAnexandoId(null);
+            marcarEnvio(exameId, false);
         }
     }
 
@@ -299,7 +349,7 @@ export default function ExamesPage() {
 
         setRemovendoPath(arquivo.path);
         try {
-            setExames(await examesService.removerAnexo(exameId, arquivo.path));
+            aplicarLista(await examesService.removerAnexo(exameId, arquivo.path));
             toast({ title: "Arquivo removido" });
         } catch (err) {
             toast({
@@ -312,14 +362,24 @@ export default function ExamesPage() {
         }
     }
 
-    async function removerExame(id: string) {
+    async function removerExame(exame: ExameMp) {
+        // Apaga o exame e todos os anexos de uma vez, sem volta: pede confirmação.
+        const ok = await confirmDialog({
+            title: "Remover este exame?",
+            description: exame.arquivos.length
+                ? `${exame.nomeExame} e ${exame.arquivos.length === 1 ? "o arquivo anexado" : `os ${exame.arquivos.length} arquivos anexados`} serão apagados.`
+                : `${exame.nomeExame} será apagado.`,
+            confirmLabel: "Remover",
+        });
+        if (!ok) return;
+
         try {
-            setExames(await examesService.remove(id));
+            aplicarLista(await examesService.remove(exame.id));
             toast({ title: "Exame removido" });
-        } catch {
+        } catch (err) {
             toast({
                 title: "Não foi possível remover",
-                description: "Exames lançados pela clínica não podem ser apagados por aqui.",
+                description: err instanceof Error ? err.message : "Tente novamente.",
                 variant: "destructive",
             });
         }
@@ -361,7 +421,20 @@ export default function ExamesPage() {
             />
 
             <div className="space-y-2">
-                {filtrados.length === 0 ? (
+                {carregando && exames.length === 0 ? (
+                    <MiCard variant="soft" className="p-8 flex justify-center">
+                        <Loader2 className="h-6 w-6 animate-spin text-[#9db4aa]" />
+                    </MiCard>
+                ) : erroLista && exames.length === 0 ? (
+                    <MiCard variant="soft" className="p-8 text-center space-y-3">
+                        <p className="text-sm text-[#6b8c7d]">
+                            Não foi possível carregar seus exames. Confira a internet.
+                        </p>
+                        <Button variant="outline" size="sm" onClick={carregar}>
+                            Tentar de novo
+                        </Button>
+                    </MiCard>
+                ) : filtrados.length === 0 ? (
                     <MiCard variant="soft" className="p-8 text-center">
                         <FlaskConical className="h-6 w-6 mx-auto text-[#9db4aa]" />
                         <p className="text-sm text-[#6b8c7d] mt-2">
@@ -455,10 +528,10 @@ export default function ExamesPage() {
                                         <button
                                             type="button"
                                             onClick={() => pedirArquivo(exame.id)}
-                                            disabled={anexandoId === exame.id}
+                                            disabled={enviandoIds.has(exame.id)}
                                             className="flex items-center gap-1.5 text-xs font-semibold text-[#5ba58c] hover:underline disabled:opacity-50"
                                         >
-                                            {anexandoId === exame.id ? (
+                                            {enviandoIds.has(exame.id) ? (
                                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                             ) : (
                                                 <Paperclip className="h-3.5 w-3.5" />
@@ -469,7 +542,7 @@ export default function ExamesPage() {
                                         <button
                                             type="button"
                                             onClick={() => pedirArquivo(exame.id, true)}
-                                            disabled={anexandoId === exame.id}
+                                            disabled={enviandoIds.has(exame.id)}
                                             className="sm:hidden flex items-center gap-1.5 text-xs font-semibold text-[#5ba58c] hover:underline disabled:opacity-50"
                                         >
                                             <Camera className="h-3.5 w-3.5" />
@@ -488,7 +561,7 @@ export default function ExamesPage() {
                                         {exame.origem === "paciente" && (
                                             <button
                                                 type="button"
-                                                onClick={() => removerExame(exame.id)}
+                                                onClick={() => removerExame(exame)}
                                                 className="flex items-center gap-1.5 text-xs font-semibold text-[#9db4aa] hover:text-rose-500 ml-auto"
                                             >
                                                 <Trash2 className="h-3.5 w-3.5" />
@@ -512,7 +585,7 @@ export default function ExamesPage() {
                 <Plus className="h-6 w-6" />
             </button>
 
-            <Dialog open={modalNovo} onOpenChange={setModalNovo}>
+            <Dialog open={modalNovo} onOpenChange={(aberto) => !salvando && setModalNovo(aberto)}>
                 <DialogContent className="sm:max-w-[520px] max-h-[90vh] overflow-y-auto">
                     <DialogHeader>
                         <DialogTitle className="text-[#255f4f]">
@@ -547,6 +620,7 @@ export default function ExamesPage() {
                             <div className="space-y-1.5">
                                 <label className="text-xs font-semibold text-[#4f665a]">Tipo</label>
                                 <select
+                                    disabled={editando?.origem === "clinica"}
                                     value={form.tipo}
                                     onChange={(e) =>
                                         setForm((f) => ({
@@ -554,7 +628,7 @@ export default function ExamesPage() {
                                             tipo: e.target.value as ExameTipo,
                                         }))
                                     }
-                                    className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm"
+                                    className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm disabled:opacity-50"
                                 >
                                     {(Object.keys(TIPO_LABEL) as ExameTipo[]).map((t) => (
                                         <option key={t} value={t}>
@@ -568,6 +642,7 @@ export default function ExamesPage() {
                                     Laboratório
                                 </label>
                                 <Input
+                                    disabled={editando?.origem === "clinica"}
                                     value={form.laboratorio}
                                     onChange={(e) =>
                                         setForm((f) => ({ ...f, laboratorio: e.target.value }))
@@ -582,6 +657,7 @@ export default function ExamesPage() {
                                     Médico solicitante
                                 </label>
                                 <Input
+                                    disabled={editando?.origem === "clinica"}
                                     value={form.medicoSolicitante}
                                     onChange={(e) =>
                                         setForm((f) => ({
@@ -596,6 +672,7 @@ export default function ExamesPage() {
                                     Especialidade
                                 </label>
                                 <CampoEspecialidade
+                                    disabled={editando?.origem === "clinica"}
                                     value={form.especialidade}
                                     onChange={(especialidade) => setForm((f) => ({ ...f, especialidade }))}
                                 />
@@ -608,6 +685,7 @@ export default function ExamesPage() {
                                     Data do pedido
                                 </label>
                                 <MiDatePicker
+                                    disabled={editando?.origem === "clinica"}
                                     value={form.dataSolicitacao}
                                     onChange={(iso) =>
                                         setForm((f) => ({ ...f, dataSolicitacao: iso }))
@@ -653,7 +731,7 @@ export default function ExamesPage() {
                                             status: e.target.value as ExameMp["status"],
                                         }))
                                     }
-                                    className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm"
+                                    className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm disabled:opacity-50"
                                 >
                                     {(Object.keys(STATUS_LABEL) as ExameMp["status"][]).map((st) => (
                                         <option key={st} value={st}>
@@ -755,6 +833,7 @@ export default function ExamesPage() {
                                 type="button"
                                 variant="outline"
                                 className="flex-1"
+                                disabled={salvando}
                                 onClick={() => setModalNovo(false)}
                             >
                                 Cancelar

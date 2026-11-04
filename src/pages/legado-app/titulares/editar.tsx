@@ -10,6 +10,8 @@ import LegadoNav, { LEGADO_NAV_ESPACO } from "@/components/legado/LegadoNav";
 import "@/styles/legado-app.css";
 import { mensagemErro } from "@/lib/erros";
 import { useVoltar } from "@/hooks/use-voltar";
+import { uploadImagem } from "@/lib/uploadImage";
+import { validateImageType } from "@/lib/validation";
 
 export default function EditarTitularPage() {
     const { id } = useParams();
@@ -68,10 +70,13 @@ export default function EditarTitularPage() {
     function handleImageChange(e: React.ChangeEvent<HTMLInputElement>) {
         const file = e.target.files?.[0];
         if (file) {
-            if (file.size > 2 * 1024 * 1024) {
-                setAlerta("Selecione uma imagem com até 2MB.");
+            // Só o formato aqui: o tamanho é reduzido no envio (antes recusava foto de celular acima de 2MB).
+            const erroTipo = validateImageType(file);
+            if (erroTipo) {
+                setAlerta(erroTipo);
                 return;
             }
+            setAlerta("");
             setImagem(file);
             setImagemPreview(URL.createObjectURL(file));
         }
@@ -124,15 +129,16 @@ export default function EditarTitularPage() {
 
             // Upload imagem (opcional)
             if (imagem && id) {
-                const fileExt = imagem.name.split(".").pop();
-                const fileName = `perfil_${id}_${Date.now()}.${fileExt}`;
-                const filePath = `perfil/${fileName}`;
-
-                const { error: uploadError } = await supabase.storage.from("titulares").upload(filePath, imagem, { upsert: true });
-                if (uploadError) throw uploadError;
-
-                const { data: urlData } = supabase.storage.from("titulares").getPublicUrl(filePath);
-                const publicUrl = urlData?.publicUrl;
+                // Comprime (HEIC vira JPEG) e envia.
+                let motivo = "";
+                const publicUrl = await uploadImagem({
+                    file: imagem,
+                    bucket: "titulares",
+                    folder: "perfil",
+                    filename: `perfil_${id}_${Date.now()}.jpg`,
+                    onErro: (m) => (motivo = m),
+                });
+                if (!publicUrl) throw new Error(motivo || "Não foi possível enviar a foto.");
 
                 const { error: urlUpdateError } = await supabase.from("titulares").update({ imagem_url: publicUrl }).eq("id", id);
                 if (urlUpdateError) throw urlUpdateError;
@@ -159,7 +165,16 @@ export default function EditarTitularPage() {
             setAlerta("A nova senha e a confirmação não coincidem.");
             return;
         }
-        const { error: signInError } = await supabase.auth.signInWithPassword({ email, password: senhaAtual });
+        // Confere a senha com o e-mail da conta logada (o campo e-mail do formulário pode ter sido editado).
+        const {
+            data: { user },
+        } = await supabase.auth.getUser();
+        const emailConta = user?.email;
+        if (!emailConta) {
+            setAlerta("Sua sessão expirou. Entre novamente.");
+            return;
+        }
+        const { error: signInError } = await supabase.auth.signInWithPassword({ email: emailConta, password: senhaAtual });
         if (signInError) {
             setAlerta("Senha atual incorreta.");
             return;

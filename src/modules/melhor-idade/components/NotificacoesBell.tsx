@@ -19,7 +19,8 @@ import {
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/lib/supabaseClient";
-import { notificacoesService } from "../services/notificacoesService";
+import { toast } from "@/hooks/use-toast";
+import { notificacoesService, rotuloNotificacao } from "../services/notificacoesService";
 import { getMiScope } from "../services/miScope";
 import type { Notificacao, NotificacaoTipo } from "../types";
 import { AtivarNotificacoes } from "@/components/AtivarNotificacoes";
@@ -48,7 +49,10 @@ export function NotificacoesBell() {
     useEffect(() => {
         let ativo = true;
         const recarregar = () => {
-            notificacoesService.list().then((n) => ativo && setLista(n));
+            notificacoesService
+                .list()
+                .then((n) => ativo && setLista(n))
+                .catch(() => {}); // mantém a lista que já está na tela
         };
 
         recarregar();
@@ -56,7 +60,7 @@ export function NotificacoesBell() {
         const intervalo = setInterval(recarregar, 60000);
 
         let channel: ReturnType<typeof supabase.channel> | null = null;
-        getMiScope().then((scope) => {
+        getMiScope().catch(() => null).then((scope) => {
             if (!ativo || !scope) return;
             const filtro = scope.titularId
                 ? `titular_id=eq.${scope.titularId}`
@@ -80,19 +84,37 @@ export function NotificacoesBell() {
 
     const naoLidas = lista.filter((n) => !n.lida).length;
 
-    async function abrir() {
-        setLista(await notificacoesService.list());
+    // Abre na hora e atualiza em seguida (antes esperava a rede: no 3G o toque parecia não funcionar).
+    function abrir() {
         setOpen(true);
+        notificacoesService
+            .list()
+            .then(setLista)
+            .catch(() => {});
     }
 
     async function handleClick(n: Notificacao) {
-        setLista(await notificacoesService.marcarLida(n.id));
         setOpen(false);
         if (n.link) navigate(n.link);
+        if (n.lida) return;
+        setLista((l) => l.map((x) => (x.id === n.id ? { ...x, lida: true } : x)));
+        try {
+            setLista(await notificacoesService.marcarLida(n.id));
+        } catch {
+            setLista((l) => l.map((x) => (x.id === n.id ? { ...x, lida: false } : x)));
+        }
     }
 
     async function marcarTodas() {
-        setLista(await notificacoesService.marcarTodasLidas());
+        try {
+            setLista(await notificacoesService.marcarTodasLidas());
+        } catch (err) {
+            toast({
+                title: "Não foi possível marcar como lidas",
+                description: err instanceof Error ? err.message : "Tente novamente.",
+                variant: "destructive",
+            });
+        }
     }
 
     return (
@@ -189,7 +211,7 @@ export function NotificacoesBell() {
                                                 {n.descricao}
                                             </p>
                                             <p className="text-[10px] text-[#9db4aa] mt-1.5">
-                                                {n.horaLabel}
+                                                {(n.criadoEm && rotuloNotificacao(n.criadoEm)) || n.horaLabel}
                                             </p>
                                         </div>
                                     </button>

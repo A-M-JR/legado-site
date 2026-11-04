@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { checkValidDateBR, formatBR } from "../../../utils/formatDateToBR";
 import { toast } from "@/hooks/use-toast";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 import { dataBRParaISO, dataISOParaBR, maskDataBR } from "@/lib/masks";
 import { Divisor } from "@/components/recordacoes/Ornamentos";
 import { temaMemorial } from "@/lib/legadoTema";
@@ -42,6 +43,8 @@ export default function MenuPage() {
     const [exercicioSugerido, setExercicioSugerido] = useState<any>(null);
     const [jaCuidouHoje, setJaCuidouHoje] = useState<boolean>(false);
     const [pageLoading, setPageLoading] = useState(true);
+    const [erroCarregar, setErroCarregar] = useState(false);
+    const [tentativa, setTentativa] = useState(0);
 
     const [modalOpen, setModalOpen] = useState(false);
     const [modalTarget, setModalTarget] = useState<null | "titular" | "dependente">(null);
@@ -56,53 +59,77 @@ export default function MenuPage() {
     }, [modalOpen]);
 
     useEffect(() => {
+        let ignorar = false;
         (async () => {
-            const { data: userRes } = await supabase.auth.getUser();
-            const user = userRes?.user;
-            if (!user) return;
+            setPageLoading(true);
+            setErroCarregar(false);
+            try {
+                const { data: userRes } = await supabase.auth.getUser();
+                const user = userRes?.user;
+                // Antes: sem usuário o carregando girava para sempre.
+                if (!user) throw new Error("sem usuário");
 
-            let titularData: Titular | null = null;
+                let titularData: Titular | null = null;
 
-            if (userProfile?.role === "familiar" && userProfile.titular_id) {
-                const { data } = await supabase
-                    .from("titulares")
-                    .select("*")
-                    .eq("id", userProfile.titular_id)
-                    .maybeSingle();
-                titularData = data as Titular | null;
-            } else {
-                const { data } = await supabase
-                    .from("titulares")
-                    .select("*")
-                    .eq("auth_id", user.id)
-                    .maybeSingle();
-                titularData = data as Titular | null;
-            }
+                if (userProfile?.role === "familiar" && userProfile.titular_id) {
+                    const { data, error } = await supabase
+                        .from("titulares")
+                        .select("*")
+                        .eq("id", userProfile.titular_id)
+                        .maybeSingle();
+                    if (error) throw error;
+                    titularData = data as Titular | null;
+                } else {
+                    const { data, error } = await supabase
+                        .from("titulares")
+                        .select("*")
+                        .eq("auth_id", user.id)
+                        .maybeSingle();
+                    if (error) throw error;
+                    titularData = data as Titular | null;
+                }
 
-            if (titularData) {
+                let dependentesData: Dependente[] = [];
+                if (titularData) {
+                    const { data, error } = await supabase
+                        .from("dependentes")
+                        .select("*")
+                        .eq("id_titular", titularData.id);
+                    // Sem isto, erro de conexão aparecia como "família vazia".
+                    if (error) throw error;
+                    dependentesData = (data as Dependente[]) || [];
+                }
+
+                // Início do dia no horário do aparelho (toISOString puro usava o dia em UTC: depois das 21h já era "amanhã").
+                const inicioHoje = new Date();
+                inicioHoje.setHours(0, 0, 0, 0);
+                const [listaExResult, registroHojeResult] = await Promise.all([
+                    supabase.from("exercicios_autocuidado").select("id, titulo").limit(1),
+                    // limit(1) em vez de maybeSingle: com 2+ exercícios no dia o maybeSingle dá erro.
+                    supabase
+                        .from("exercicios_realizados")
+                        .select("id")
+                        .eq("auth_id", user.id)
+                        .gte("realizado_em", inicioHoje.toISOString())
+                        .limit(1),
+                ]);
+
+                if (ignorar) return;
                 setTitular(titularData);
-                const { data: dependentesData } = await supabase
-                    .from("dependentes")
-                    .select("*")
-                    .eq("id_titular", titularData.id);
-                setDependentes((dependentesData as Dependente[]) || []);
+                setDependentes(dependentesData);
+                if (listaExResult.data?.[0]) setExercicioSugerido(listaExResult.data[0]);
+                setJaCuidouHoje((registroHojeResult.data?.length ?? 0) > 0);
+            } catch (erro) {
+                console.error("Erro ao carregar o menu:", erro);
+                if (!ignorar) setErroCarregar(true);
+            } finally {
+                if (!ignorar) setPageLoading(false);
             }
-
-            const [listaExResult, registroHojeResult] = await Promise.all([
-                supabase.from("exercicios_autocuidado").select("id, titulo").limit(1),
-                supabase
-                    .from("exercicios_realizados")
-                    .select("id")
-                    .eq("auth_id", user.id)
-                    .gte("realizado_em", new Date().toISOString().split("T")[0])
-                    .maybeSingle(),
-            ]);
-
-            if (listaExResult.data?.[0]) setExercicioSugerido(listaExResult.data[0]);
-            setJaCuidouHoje(!!registroHojeResult.data);
-            setPageLoading(false);
         })();
-    }, [userProfile]);
+        return () => {
+            ignorar = true;
+        };
+    }, [userProfile, tentativa]);
 
     const dependentesFiltrados = useMemo(() => {
         if (filtro === "todos") return dependentes;
@@ -151,24 +178,27 @@ export default function MenuPage() {
         }
 
         if (modalTarget === "titular" && titular) {
-            const { error } = await supabase
+            const { data: atualizados, error } = await supabase
                 .from("titulares")
                 .update({ falecido: true, data_falecimento: dataISO })
-                .eq("id", titular.id);
+                .eq("id", titular.id)
+                .select("id");
 
-            if (!error) {
+            // 0 linhas = nada foi gravado (sem permissão).
+            if (!error && atualizados?.length) {
                 setTitular({ ...titular, falecido: true, data_falecimento: dataISO });
                 toast({ title: "Ciclo encerrado com respeito." });
             } else {
                 toast({ variant: "destructive", title: "Erro", description: "Não foi possível registrar." });
             }
         } else if (modalTarget === "dependente" && modalDepId) {
-            const { error } = await supabase
+            const { data: atualizados, error } = await supabase
                 .from("dependentes")
                 .update({ falecido: true, data_falecimento: dataISO })
-                .eq("id", modalDepId);
+                .eq("id", modalDepId)
+                .select("id");
 
-            if (!error) {
+            if (!error && atualizados?.length) {
                 setDependentes(prev =>
                     prev.map(d => d.id === modalDepId ? { ...d, falecido: true, data_falecimento: dataISO } : d)
                 );
@@ -182,13 +212,23 @@ export default function MenuPage() {
     };
 
     const reativarPessoa = async (tipo: "titular" | "dependente", id: string) => {
+        // Reativar apaga a data de falecimento: pergunta antes (o botão fica ao lado de "Editar").
+        const ok = await confirmDialog({
+            title: "Reativar esta pessoa?",
+            description: "Ela volta a aparecer como presente e a data de falecimento será apagada.",
+            confirmLabel: "Reativar",
+            variant: "default",
+        });
+        if (!ok) return;
+
         const tabela = tipo === "titular" ? "titulares" : "dependentes";
-        const { error } = await supabase
+        const { data: atualizados, error } = await supabase
             .from(tabela)
             .update({ falecido: false, data_falecimento: null })
-            .eq("id", id);
+            .eq("id", id)
+            .select("id");
 
-        if (!error) {
+        if (!error && atualizados?.length) {
             if (tipo === "titular" && titular) {
                 setTitular({ ...titular, falecido: false, data_falecimento: undefined });
             } else {
@@ -207,6 +247,19 @@ export default function MenuPage() {
             {pageLoading ? (
                 <div className="flex items-center justify-center min-h-[60vh]">
                     <Loader2 className="w-10 h-10 text-tema-titulo animate-spin" />
+                </div>
+            ) : erroCarregar ? (
+                <div className="flex flex-col items-center justify-center gap-4 min-h-[60vh] text-center px-4">
+                    <p className="text-lg font-bold text-tema-titulo">Não foi possível carregar sua família.</p>
+                    <p className="text-tema-texto">Confira sua internet e tente de novo.</p>
+                    <button
+                        type="button"
+                        onClick={() => setTentativa((t) => t + 1)}
+                        className="bg-tema-primaria hover:bg-tema-primaria-escura text-white px-6 py-3 rounded-xl font-bold active:scale-95 shadow-md"
+                    >
+                        Tentar de novo
+                    </button>
+                    <LegadoNav />
                 </div>
             ) : (
             <>

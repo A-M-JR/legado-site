@@ -22,8 +22,8 @@ export const agendaService = {
         query = applyScope(query, scope);
 
         const { data, error } = await query;
-        if (error || !data) return [];
-        return data.map(mapRow);
+        if (error) throw new Error(error.message);
+        return (data ?? []).map(mapRow);
     },
 
     async toggleFeito(id: string): Promise<TarefaDia[]> {

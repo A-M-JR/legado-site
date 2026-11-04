@@ -9,7 +9,9 @@ import {
     Settings,
     LogOut,
 } from "lucide-react";
-import { supabase } from "@/lib/supabaseClient";import {
+import { supabase } from "@/lib/supabaseClient";
+import { Button } from "@/components/ui/button";
+import {
     Sheet,
     SheetContent,
     SheetHeader,
@@ -29,7 +31,7 @@ function MelhorIdadeShell() {
     const parentContext = useOutletContext<{
         userProfile?: { titular_id: string | null; role: string };
     }>();
-    const { profile, loading } = useMelhorIdade();
+    const { profile, loading, erro, tentarDeNovo } = useMelhorIdade();
     const onboardingComplete = profile.onboardingComplete;
     const [multiModulo, setMultiModulo] = useState(true);
     const [saindo, setSaindo] = useState(false);
@@ -59,15 +61,30 @@ function MelhorIdadeShell() {
         navigate("/legado-app/login", { replace: true });
     }
     useEffect(() => {
-        if (!loading && !onboardingComplete && location.pathname !== "/melhor-idade") {
+        if (!loading && !erro && !onboardingComplete && location.pathname !== "/melhor-idade") {
             navigate("/melhor-idade", { replace: true });
         }
-    }, [loading, onboardingComplete, location.pathname, navigate]);
+    }, [loading, erro, onboardingComplete, location.pathname, navigate]);
 
     if (loading) {
         return (
             <div className="flex items-center justify-center min-h-screen bg-[#f8fcfb]">
                 <Loader2 className="h-10 w-10 animate-spin text-[#5ba58c]" />
+            </div>
+        );
+    }
+
+    // Falha ao carregar nunca abre o cadastro inicial (concluir de novo apagava a família).
+    if (erro) {
+        return (
+            <div className="flex items-center justify-center min-h-screen bg-[#f8fcfb] p-6">
+                <div className="bg-white rounded-3xl border border-[#e6efe9] shadow-sm p-8 max-w-sm w-full text-center space-y-4">
+                    <p className="text-lg font-bold text-[#255f4f]">Não foi possível carregar</p>
+                    <p className="text-sm text-[#6b8c7d]">Confira a internet e toque no botão abaixo.</p>
+                    <Button onClick={tentarDeNovo} className="w-full h-12 rounded-xl bg-[#5ba58c] text-white">
+                        Tentar de novo
+                    </Button>
+                </div>
             </div>
         );
     }

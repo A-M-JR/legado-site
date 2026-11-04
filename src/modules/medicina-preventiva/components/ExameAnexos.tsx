@@ -3,6 +3,7 @@ import { Download, FileText, ImageIcon, Loader2, X, ZoomIn } from "lucide-react"
 import clsx from "clsx";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { assinarArquivo, ehImagem, formatarTamanho } from "@/lib/uploadArquivo";
+import { ehIOS } from "@/lib/push";
 import type { ExameArquivo, ExameMp } from "../types";
 
 /** Signed URL vale 1h; guardamos por 50 min para não reassinar a cada render. */
@@ -18,11 +19,6 @@ export async function urlAssinada(path: string): Promise<string | null> {
     return url;
 }
 
-export async function abrirAnexoEmAba(path: string) {
-    const url = await urlAssinada(path);
-    if (url) window.open(url, "_blank", "noopener");
-}
-
 /** Anexos antigos não têm origem gravada — usamos a origem do exame. */
 export function origemDoAnexo(
     arquivo: ExameArquivo,
@@ -31,24 +27,41 @@ export function origemDoAnexo(
     return arquivo.origem ?? origemExame ?? "paciente";
 }
 
-/** Miniatura da imagem do laudo; PDF cai no ícone. */
-function useThumb(arquivo: ExameArquivo) {
-    const [url, setUrl] = useState<string | null>(null);
+/**
+ * URL assinada com estado de erro. Antes, falha (arquivo removido, rede) ficava null e
+ * caía no spinner, que girava para sempre.
+ */
+function useUrlAssinada(path: string, ativo = true) {
+    const [estado, setEstado] = useState<{ url: string | null; erro: boolean }>({ url: null, erro: false });
+    const [tentativa, setTentativa] = useState(0);
 
     useEffect(() => {
         let vivo = true;
-        setUrl(null);
-        if (!ehImagem(arquivo.mime)) return;
+        setEstado({ url: null, erro: false });
+        if (!path || !ativo) return;
 
-        urlAssinada(arquivo.path).then((u) => {
-            if (vivo) setUrl(u);
-        });
+        urlAssinada(path)
+            .then((u) => vivo && setEstado({ url: u, erro: !u }))
+            .catch(() => vivo && setEstado({ url: null, erro: true }));
         return () => {
             vivo = false;
         };
-    }, [arquivo.path, arquivo.mime]);
+    }, [path, ativo, tentativa]);
 
-    return url;
+    return { ...estado, tentarDeNovo: () => setTentativa((t) => t + 1) };
+}
+
+/** Miniatura da imagem do laudo; PDF cai no ícone. */
+function useThumb(arquivo: ExameArquivo) {
+    return useUrlAssinada(arquivo.path, ehImagem(arquivo.mime));
+}
+
+function SemMiniatura({ pequena = false }: { pequena?: boolean }) {
+    return (
+        <span className="w-full h-full flex items-center justify-center" title="Não foi possível carregar a imagem">
+            <ImageIcon className={pequena ? "h-4 w-4 text-[#9db4aa]" : "h-5 w-5 text-[#9db4aa]"} />
+        </span>
+    );
 }
 
 type TileProps = {
@@ -72,13 +85,15 @@ export function AnexoTile({ arquivo, onAbrir, onRemover, removendo }: TileProps)
                 className="block w-[104px] h-[104px] rounded-xl border border-[#d7e8e0] bg-[#f4fbf8] overflow-hidden hover:border-[#5ba58c] transition-colors"
             >
                 {imagem ? (
-                    thumb ? (
+                    thumb.url ? (
                         <img
-                            src={thumb}
+                            src={thumb.url}
                             alt={arquivo.nome}
                             className="w-full h-full object-cover"
                             loading="lazy"
                         />
+                    ) : thumb.erro ? (
+                        <SemMiniatura />
                     ) : (
                         <span className="w-full h-full flex items-center justify-center">
                             <Loader2 className="h-4 w-4 animate-spin text-[#9db4aa]" />
@@ -139,9 +154,9 @@ export function AnexoMini({
                 "flex items-center justify-center hover:border-[#5ba58c] transition-colors"
             )}
         >
-            {imagem && thumb ? (
+            {imagem && thumb.url ? (
                 <img
-                    src={thumb}
+                    src={thumb.url}
                     alt={arquivo.nome}
                     className="h-full w-full object-cover"
                     loading="lazy"
@@ -178,13 +193,15 @@ function ImagemDoPaciente({
                 onClick={() => onAbrir(arquivo)}
                 className="block w-full aspect-square rounded-xl overflow-hidden bg-[#f4fbf8] border border-[#e3f1eb] active:scale-[0.98] transition-transform"
             >
-                {thumb ? (
+                {thumb.url ? (
                     <img
-                        src={thumb}
+                        src={thumb.url}
                         alt={arquivo.nome}
                         className="w-full h-full object-cover"
                         loading="lazy"
                     />
+                ) : thumb.erro ? (
+                    <SemMiniatura />
                 ) : (
                     <span className="w-full h-full flex items-center justify-center">
                         <Loader2 className="h-4 w-4 animate-spin text-[#9db4aa]" />
@@ -317,21 +334,23 @@ export function VisualizadorAnexo({
     arquivo: ExameArquivo | null;
     onClose: () => void;
 }) {
-    const [url, setUrl] = useState<string | null>(null);
     const path = arquivo?.path ?? "";
+    const { url, erro, tentarDeNovo } = useUrlAssinada(path);
+    const [urlBaixar, setUrlBaixar] = useState<string | null>(null);
+    // No iPhone o PDF num iframe aparece só como a 1ª página, sem rolar: lá o PDF abre em outra aba.
+    const pdfSemIframe = ehIOS() && !ehImagem(arquivo?.mime);
 
     useEffect(() => {
         let vivo = true;
-        setUrl(null);
+        setUrlBaixar(null);
         if (!path) return;
-
-        urlAssinada(path).then((u) => {
-            if (vivo) setUrl(u);
-        });
+        assinarArquivo(path, 3600, arquivo?.nome || "arquivo")
+            .then((u) => vivo && setUrlBaixar(u))
+            .catch(() => undefined);
         return () => {
             vivo = false;
         };
-    }, [path]);
+    }, [path, arquivo?.nome]);
 
     return (
         <Dialog open={!!arquivo} onOpenChange={(aberto) => !aberto && onClose()}>
@@ -343,8 +362,24 @@ export function VisualizadorAnexo({
                 </DialogHeader>
 
                 <div className="rounded-xl bg-[#f4fbf8] p-2 sm:p-3 flex items-center justify-center min-h-[220px]">
-                    {!url ? (
+                    {erro ? (
+                        <div className="text-center space-y-3">
+                            <p className="text-sm text-[#4f665a]">Não foi possível abrir o arquivo.</p>
+                            <button
+                                type="button"
+                                onClick={tentarDeNovo}
+                                className="h-10 px-4 rounded-md border border-[#d7e8e0] text-sm font-semibold text-[#255f4f]"
+                            >
+                                Tentar de novo
+                            </button>
+                        </div>
+                    ) : !url ? (
                         <Loader2 className="h-6 w-6 animate-spin text-[#5ba58c]" />
+                    ) : pdfSemIframe ? (
+                        <div className="text-center space-y-2">
+                            <FileText className="h-10 w-10 mx-auto text-[#5ba58c]" />
+                            <p className="text-sm text-[#4f665a]">Toque em “Abrir” para ver todas as páginas.</p>
+                        </div>
                     ) : ehImagem(arquivo?.mime) ? (
                         <img
                             src={url}
@@ -368,11 +403,13 @@ export function VisualizadorAnexo({
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-2 h-10 px-4 rounded-md border border-[#d7e8e0] text-sm font-semibold text-[#255f4f] hover:bg-[#f4fbf8]"
                         >
-                            <ZoomIn className="h-4 w-4" /> Abrir em nova aba
+                            <ZoomIn className="h-4 w-4" /> {pdfSemIframe ? "Abrir" : "Abrir em nova aba"}
                         </a>
                         <a
-                            href={url}
+                            href={urlBaixar ?? url}
                             download={arquivo?.nome}
+                            target="_blank"
+                            rel="noopener noreferrer"
                             className="inline-flex items-center gap-2 h-10 px-4 rounded-md bg-[#5ba58c] text-white text-sm font-semibold hover:bg-[#4d9179]"
                         >
                             <Download className="h-4 w-4" /> Baixar

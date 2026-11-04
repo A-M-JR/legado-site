@@ -10,7 +10,7 @@ export default function FamiliaPage() {
     const { profile, refreshProfile } = useMelhorIdade();
 
     useEffect(() => {
-        refreshProfile();
+        refreshProfile().catch(() => {}); // mantém o perfil que já está na tela
     }, [refreshProfile]);
 
     const pessoas = useMemo(() => {

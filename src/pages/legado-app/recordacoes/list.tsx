@@ -30,6 +30,7 @@ import { confirmDialog } from "@/components/ui/confirm-dialog";
 import { isVideoMediaUrl } from "@/lib/validation";
 import { buscarNota, linkCompartilhamento, mensagemWhatsApp, type NotaFalecimento } from "@/lib/notaFalecimento";
 import { useVoltar } from "@/hooks/use-voltar";
+import { copiarTexto } from "@/lib/abrirLink";
 
 type Recordacao = {
     id: string;
@@ -78,46 +79,63 @@ export default function RecordacoesListPage({
     const qrCanvasRef = useRef<HTMLCanvasElement>(null);
     const [nota, setNota] = useState<NotaFalecimento | null>(null);
     const [linkCopiado, setLinkCopiado] = useState(false);
+    // Antes: pessoa não encontrada deixava o esqueleto carregando para sempre, e erro da lista
+    // aparecia como "Ainda não há recordações".
+    const [pessoaStatus, setPessoaStatus] = useState<"carregando" | "ok" | "nao-encontrada" | "erro">("carregando");
+    const [erroLista, setErroLista] = useState(false);
+    const [tentativa, setTentativa] = useState(0);
 
     useEffect(() => {
-        if (dependenteId && person?.falecido) buscarNota(dependenteId).then(setNota);
+        if (dependenteId && person?.falecido) buscarNota(dependenteId).then(setNota).catch(() => undefined);
     }, [dependenteId, person?.falecido]);
 
     useEffect(() => {
+        let ignorar = false;
         (async () => {
             if (!id) return;
+            setPessoaStatus("carregando");
             const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id);
             const column = isUUID ? "id" : "nome";
+            const colunas = "id, nome, data_nascimento, data_falecimento, falecido, imagem_url";
 
-            let { data, error } = await supabase
-                .from("dependentes")
-                .select("id, nome, data_nascimento, data_falecimento, falecido, imagem_url")
-                .eq(column, id)
-                .maybeSingle();
-
-            if (!data || error) {
-                const resultTitulares = await supabase
-                    .from("titulares")
-                    .select("id, nome, data_nascimento, data_falecimento, falecido, imagem_url")
-                    .eq(column, id)
-                    .maybeSingle();
-                data = resultTitulares.data;
-                error = resultTitulares.error;
+            try {
+                // limit(1) em vez de maybeSingle: a busca por nome pode achar mais de uma pessoa.
+                const dep = await supabase.from("dependentes").select(colunas).eq(column, id).limit(1);
+                if (dep.error) throw dep.error;
+                let encontrada = dep.data?.[0];
+                if (!encontrada) {
+                    const tit = await supabase.from("titulares").select(colunas).eq(column, id).limit(1);
+                    if (tit.error) throw tit.error;
+                    encontrada = tit.data?.[0];
+                }
+                if (ignorar) return;
+                if (!encontrada) {
+                    setPessoaStatus("nao-encontrada");
+                    setLoading(false);
+                    return;
+                }
+                setDependenteId(encontrada.id);
+                setPerson(encontrada as PersonData);
+                setPessoaStatus("ok");
+            } catch (erro) {
+                console.error("Erro ao carregar a pessoa:", erro);
+                if (ignorar) return;
+                setPessoaStatus("erro");
+                setLoading(false);
             }
-
-            if (!data || error) {
-                setAlerta("Não foi possível encontrar o dependente ou titular.");
-                return;
-            }
-            setDependenteId(data.id);
-            setPerson(data as PersonData);
         })();
-    }, [id]);
+        return () => {
+            ignorar = true;
+        };
+    }, [id, tentativa]);
 
     useEffect(() => {
+        // Trocar o filtro rápido: a resposta antiga não pode sobrescrever a nova.
+        let ignorar = false;
         (async () => {
             if (!dependenteId) return;
             setLoading(true);
+            setErroLista(false);
             let query = supabase
                 .from("recordacoes")
                 .select("*")
@@ -135,10 +153,19 @@ export default function RecordacoesListPage({
             }
 
             const { data, error } = await query;
-            if (!error && data) setRecordacoes(data as Recordacao[]);
+            if (ignorar) return;
+            if (error) {
+                console.error("Erro ao carregar recordações:", error);
+                setErroLista(true);
+            } else {
+                setRecordacoes((data ?? []) as Recordacao[]);
+            }
             setLoading(false);
         })();
-    }, [dependenteId, filtro]);
+        return () => {
+            ignorar = true;
+        };
+    }, [dependenteId, filtro, tentativa]);
 
     async function excluirRecordacao(recordacaoId: string) {
         const ok = await confirmDialog({
@@ -146,12 +173,33 @@ export default function RecordacoesListPage({
             description: "Essa ação não pode ser desfeita.",
         });
         if (!ok) return;
-        const { error } = await supabase.from("recordacoes").delete().eq("id", recordacaoId);
-        if (error) {
+        const recordacao = recordacoes.find((r) => r.id === recordacaoId);
+        const { data: removidas, error } = await supabase.from("recordacoes").delete().eq("id", recordacaoId).select("id");
+        // 0 linhas = nada foi excluído (sem permissão).
+        if (error || !removidas?.length) {
             setAlerta("Não foi possível excluir a recordação.");
             return;
         }
         setRecordacoes((prev) => prev.filter((r) => r.id !== recordacaoId));
+
+        // Apaga também a foto/vídeo do armazenamento (se falhar, a recordação já saiu da lista).
+        const marcador = "/object/public/recordacoes/";
+        const url = recordacao?.imagem_url ?? "";
+        const pos = url.indexOf(marcador);
+        if (pos >= 0) {
+            const caminho = decodeURIComponent(url.slice(pos + marcador.length).split("?")[0]);
+            if (caminho) {
+                supabase.storage
+                    .from("recordacoes")
+                    .remove([caminho])
+                    .then(
+                        ({ error: erroArquivo }) => {
+                            if (erroArquivo) console.warn("Não foi possível apagar o arquivo da recordação:", erroArquivo);
+                        },
+                        () => undefined
+                    );
+            }
+        }
     }
 
 
@@ -175,21 +223,38 @@ export default function RecordacoesListPage({
 
     async function copiarLink() {
         if (!dependenteId) return;
-        try {
-            await navigator.clipboard.writeText(linkCompartilhamento(dependenteId, person?.nome));
+        if (await copiarTexto(linkCompartilhamento(dependenteId, person?.nome))) {
             setLinkCopiado(true);
             setTimeout(() => setLinkCopiado(false), 2000);
-        } catch {
+        } else {
             setAlerta("Não foi possível copiar o link.");
         }
     }
 
-    function baixarQrCode() {
+    async function baixarQrCode() {
         const canvas = qrCanvasRef.current;
         if (!canvas) return;
+        const nomeArquivo = `qrcode-${person?.nome || "legado"}.png`;
+
+        // No celular (principalmente iPhone) o <a download> não vai para a galeria: quando dá,
+        // abre o compartilhar do sistema com a imagem ("Salvar imagem", WhatsApp...).
+        try {
+            const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+            if (blob && typeof navigator.canShare === "function") {
+                const arquivo = new File([blob], nomeArquivo, { type: "image/png" });
+                if (navigator.canShare({ files: [arquivo] })) {
+                    await navigator.share({ files: [arquivo], title: "QR Code da homenagem" });
+                    return;
+                }
+            }
+        } catch (erro) {
+            // Pessoa cancelou o compartilhar: não baixa por cima.
+            if (erro instanceof DOMException && erro.name === "AbortError") return;
+        }
+
         const a = document.createElement("a");
         a.href = canvas.toDataURL("image/png");
-        a.download = `qrcode-${person?.nome || "legado"}.png`;
+        a.download = nomeArquivo;
         a.click();
     }
 
@@ -307,7 +372,7 @@ export default function RecordacoesListPage({
                 {/* Filtro */}
                 <div className="flex items-center justify-between gap-3 pt-2">
                     <p className="text-sm font-semibold text-tema-suave">
-                        {loading ? "Carregando..." : `${recordacoes.length} recordaç${recordacoes.length === 1 ? "ão" : "ões"}`}
+                        {pessoaStatus !== "ok" && pessoaStatus !== "carregando" ? "" : loading ? "Carregando..." : `${recordacoes.length} recordaç${recordacoes.length === 1 ? "ão" : "ões"}`}
                     </p>
                     <button
                         className="flex items-center justify-center gap-2 bg-white border border-tema-borda-forte rounded-full py-2 px-4 text-sm font-semibold text-tema-titulo shadow-sm hover:shadow-md transition"
@@ -322,7 +387,24 @@ export default function RecordacoesListPage({
                 </div>
 
                 {/* Lista — rola com a página; mural em 2 colunas no tablet/desktop */}
-                {loading ? (
+                {pessoaStatus === "nao-encontrada" ? (
+                    <div className="text-center py-16 px-4 bg-white/60 rounded-2xl border border-dashed border-tema-borda-forte">
+                        <p className="font-semibold text-lg text-tema-titulo">Não encontramos esta pessoa.</p>
+                        <p className="text-sm mt-1 text-tema-suave">O cadastro pode ter sido removido. Volte e escolha de novo.</p>
+                    </div>
+                ) : pessoaStatus === "erro" || erroLista ? (
+                    <div className="text-center py-16 px-4 bg-white/60 rounded-2xl border border-dashed border-tema-borda-forte">
+                        <p className="font-semibold text-lg text-tema-titulo">Não foi possível carregar as recordações.</p>
+                        <p className="text-sm mt-1 text-tema-suave">Confira sua internet e tente de novo.</p>
+                        <button
+                            type="button"
+                            onClick={() => setTentativa((t) => t + 1)}
+                            className="mt-4 bg-tema-primaria text-white font-bold px-5 py-3 rounded-xl active:scale-95"
+                        >
+                            Tentar de novo
+                        </button>
+                    </div>
+                ) : loading ? (
                     <div className="grid gap-4 md:grid-cols-2">
                         {[1, 2, 3, 4].map((i) => (
                             <div key={i} className="skeleton-card animate-pulse rounded-2xl h-28" />

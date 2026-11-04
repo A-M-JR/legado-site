@@ -7,6 +7,12 @@ import LegadoLayout from "@/components/legado/LegadoLayout";
 import { temaMemorial } from "@/lib/legadoTema";
 import RecordacaoForm, { type HomenageadoInfo } from "@/components/recordacoes/RecordacaoForm";
 import { useVoltar } from "@/hooks/use-voltar";
+import { comLimite, FalhaDeRede } from "@/lib/sessao";
+import { mensagemErro } from "@/lib/erros";
+
+// Vídeo de até 15 MB em 4G fraco leva mais que os 12 s padrão.
+const LIMITE_VIDEO_MS = 120_000;
+const LIMITE_FOTO_MS = 60_000;
 
 export default function NovaRecordacaoPage({ embedded = false }: { embedded?: boolean }) {
   const { id } = useParams();
@@ -50,40 +56,71 @@ export default function NovaRecordacaoPage({ embedded = false }: { embedded?: bo
     setLoading(true);
     setErro(null);
 
+    // Arquivo já enviado: se a recordação não for gravada, é apagado (não fica órfão no armazenamento).
+    let pathEnviado: string | null = null;
+    let gravou = false;
+    // Insert que estourou o tempo pode ter gravado mesmo assim: aí o arquivo não é apagado.
+    let talvezGravou = false;
+
     try {
       let imagemUrl: string | null = null;
 
       if (file) {
+        // Foto chega já reduzida pelo RecordacaoForm (HEIC vira JPEG).
         const ext = file.name.split(".").pop() || "bin";
-        const fileName = `recordacao_${Date.now()}.${ext}`;
+        const fileName = `recordacao_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
         const path = `recordacoes/${fileName}`;
 
-        const { error: uploadError } = await supabase.storage.from("recordacoes").upload(path, file, {
-          cacheControl: "3600",
-          upsert: false,
-        });
+        const { error: uploadError } = await comLimite(
+          supabase.storage.from("recordacoes").upload(path, file, {
+            cacheControl: "3600",
+            upsert: false,
+            contentType: file.type || undefined,
+          }),
+          file.type.startsWith("video/") ? LIMITE_VIDEO_MS : LIMITE_FOTO_MS
+        );
         if (uploadError) throw uploadError;
+        pathEnviado = path;
 
         const { data: urlData } = supabase.storage.from("recordacoes").getPublicUrl(path);
         imagemUrl = urlData?.publicUrl || null;
       }
 
       const remetente = anonimo ? "Anônimo" : nome.trim();
-      const { error } = await supabase.from("recordacoes").insert({
-        dependente_id: id,
-        mensagem: `${mensagem}\n\n– ${remetente}`,
-        imagem_url: imagemUrl,
-      });
+      const { error } = await comLimite(
+        supabase.from("recordacoes").insert({
+          dependente_id: id,
+          mensagem: `${mensagem}\n\n– ${remetente}`,
+          imagem_url: imagemUrl,
+        })
+      );
       if (error) throw error;
+      gravou = true;
 
       setSuccessVisible(true);
       setTimeout(() => {
         setSuccessVisible(false);
         voltarSeguro();
       }, 1400);
-    } catch {
-      setErro("Não foi possível salvar sua recordação.");
+    } catch (e) {
+      console.error("Erro ao salvar recordação:", e);
+      if (pathEnviado && e instanceof FalhaDeRede) talvezGravou = true;
+      // O banco devolve avisos em português (ex.: mensagem longa demais): mostra esses; erro técnico vira genérico.
+      setErro(
+        e instanceof FalhaDeRede
+          ? "A internet está lenta e o envio não terminou. Tente de novo."
+          : mensagemErro(e, "Não foi possível salvar sua recordação.")
+      );
     } finally {
+      if (pathEnviado && !gravou && !talvezGravou) {
+        supabase.storage
+          .from("recordacoes")
+          .remove([pathEnviado])
+          .then(
+            () => undefined,
+            () => undefined
+          );
+      }
       setLoading(false);
     }
   }

@@ -20,7 +20,12 @@ function mapRow(row: Record<string, unknown>): ReceitaMp {
     };
 }
 
+const SEM_SESSAO = "Sessão expirada. Saia e entre de novo na sua conta.";
+// Update/delete barrado pela permissão do banco não dá erro: só não muda nenhuma linha.
+const SEM_PERMISSAO = "Você não tem permissão para alterar esta receita.";
+
 export const receitasService = {
+    /** Lança erro se a consulta falhar (a tela mostra "tentar de novo" em vez de "nenhuma receita"). */
     async list(): Promise<ReceitaMp[]> {
         const scope = await getMpScope();
         if (!scope) return [];
@@ -32,13 +37,18 @@ export const receitasService = {
         query = applyScope(query, scope);
 
         const { data, error } = await query;
-        if (error || !data) return [];
-        return data.map(mapRow);
+        if (error) throw new Error(error.message);
+        return (data ?? []).map(mapRow);
     },
 
-    async add(receita: Omit<ReceitaMp, "id">): Promise<ReceitaMp[]> {
+    /** Lista depois de gravar; null = gravou, mas recarregar falhou (não é erro de salvar). */
+    async listaAtualizada(): Promise<ReceitaMp[] | null> {
+        return this.list().catch(() => null);
+    },
+
+    async add(receita: Omit<ReceitaMp, "id">): Promise<ReceitaMp[] | null> {
         const scope = await getMpScope();
-        if (!scope) return [];
+        if (!scope) throw new Error(SEM_SESSAO);
 
         const { error } = await supabase.from("mp_receitas").insert({
             ...scopePayload(scope),
@@ -56,10 +66,10 @@ export const receitasService = {
         });
         if (error) throw new Error(error.message);
 
-        return this.list();
+        return this.listaAtualizada();
     },
 
-    async update(id: string, receita: Partial<Omit<ReceitaMp, "id">>): Promise<ReceitaMp[]> {
+    async update(id: string, receita: Partial<Omit<ReceitaMp, "id">>): Promise<ReceitaMp[] | null> {
         const payload: Record<string, unknown> = {};
         if (receita.medicamento !== undefined) payload.medicamento = receita.medicamento;
         if (receita.dosagem !== undefined) payload.dosagem = receita.dosagem;
@@ -73,19 +83,21 @@ export const receitasService = {
         if (receita.ativa !== undefined) payload.ativa = receita.ativa;
         if (receita.observacoes !== undefined) payload.observacoes = receita.observacoes;
 
-        const { error } = await supabase.from("mp_receitas").update(payload).eq("id", id);
+        const { data, error } = await supabase.from("mp_receitas").update(payload).eq("id", id).select("id");
         if (error) throw new Error(error.message);
+        if (!data?.length) throw new Error(SEM_PERMISSAO);
 
-        return this.list();
+        return this.listaAtualizada();
     },
 
-    async setAtiva(id: string, ativa: boolean): Promise<ReceitaMp[]> {
+    async setAtiva(id: string, ativa: boolean): Promise<ReceitaMp[] | null> {
         return this.update(id, { ativa });
     },
 
-    async remove(id: string): Promise<ReceitaMp[]> {
-        const { error } = await supabase.from("mp_receitas").delete().eq("id", id);
+    async remove(id: string): Promise<ReceitaMp[] | null> {
+        const { data, error } = await supabase.from("mp_receitas").delete().eq("id", id).select("id");
         if (error) throw new Error(error.message);
-        return this.list();
+        if (!data?.length) throw new Error(SEM_PERMISSAO);
+        return this.listaAtualizada();
     },
 };

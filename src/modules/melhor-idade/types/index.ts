@@ -119,6 +119,8 @@ export interface Notificacao {
     titulo: string;
     descricao: string;
     horaLabel: string;
+    /** created_at: o rótulo "Hoje/Ontem" é calculado na hora de mostrar (hora_label congelava "Hoje"). */
+    criadoEm?: string;
     tipo: NotificacaoTipo;
     lida: boolean;
     link?: string;

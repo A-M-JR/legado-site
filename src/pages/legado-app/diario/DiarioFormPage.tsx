@@ -49,12 +49,17 @@ export default function DiarioFormPage({
     useEffect(() => {
         (async () => {
             if (!id) return;
-            setLoading(true);
-            const { data } = await supabase
+            const { data, error } = await supabase
                 .from("diarios_luto")
                 .select("*")
                 .eq("id", id)
                 .maybeSingle();
+            if (error) {
+                // Sem isto o formulário ficava vazio e "Salvar" apagava o texto da entrada.
+                toast({ variant: "destructive", title: "Não foi possível abrir a entrada", description: "Confira sua internet e tente de novo." });
+                navigate(basePath);
+                return;
+            }
             if (data) {
                 setForm({
                     titulo: data.titulo || "",
@@ -67,7 +72,7 @@ export default function DiarioFormPage({
             }
             setFetchLoading(false);
         })();
-    }, [id]);
+    }, [id, basePath, navigate, toast]);
 
     async function salvar() {
         setLoading(true);
@@ -81,7 +86,7 @@ export default function DiarioFormPage({
         }
 
         if (id) {
-            const { error } = await supabase
+            const { data: atualizadas, error } = await supabase
                 .from("diarios_luto")
                 .update({
                     titulo: form.titulo,
@@ -91,8 +96,10 @@ export default function DiarioFormPage({
                     titular_ou_dependente_id: form.titular_ou_dependente_id,
                     tipo_pessoa: form.tipo_pessoa,
                 })
-                .eq("id", id);
-            if (error) {
+                .eq("id", id)
+                .select("id");
+            // 0 linhas = nada foi gravado (sem permissão ou entrada removida).
+            if (error || !atualizadas?.length) {
                 toast({ variant: "destructive", title: "Erro", description: "Não foi possível salvar." });
             } else {
                 navigate(basePath);

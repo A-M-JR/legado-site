@@ -27,6 +27,7 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "@/hooks/use-toast";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 import { MiCard, MiFilterPills } from "@/modules/melhor-idade/components/MiCard";
 import { MiPageHeader } from "@/modules/melhor-idade/components/MiPageHeader";
 import { rotinaService } from "../services/rotinaService";
@@ -77,9 +78,30 @@ export default function RotinaPage() {
     const [form, setForm] = useState(FORM_INICIAL);
     const [salvando, setSalvando] = useState(false);
 
+    // Itens com marcação em andamento (bloqueia toque duplo).
+    const [marcando, setMarcando] = useState<Set<string>>(new Set());
+
+    function carregar() {
+        rotinaService
+            .list()
+            .then(setItens)
+            .catch(() =>
+                toast({
+                    title: "Não foi possível carregar a rotina",
+                    description: "Confira a internet e abra a tela de novo.",
+                    variant: "destructive",
+                })
+            );
+    }
+
     useEffect(() => {
-        rotinaService.list().then(setItens);
+        carregar();
     }, []);
+
+    function aplicarLista(lista: RotinaItem[] | null) {
+        if (lista) setItens(lista);
+        else carregar();
+    }
 
     const filtrados = useMemo(
         () =>
@@ -94,13 +116,50 @@ export default function RotinaPage() {
 
     const agrupados = useMemo(() => rotinaService.groupByPeriodo(filtrados), [filtrados]);
 
+    /** Marca na hora (sem esperar o servidor) e desfaz se a gravação falhar. */
     async function alternar(id: string) {
-        setItens(await rotinaService.toggleFeito(id));
+        const item = itens.find((i) => i.id === id);
+        if (!item || marcando.has(id)) return;
+        const novo = !item.feito;
+
+        setMarcando((s) => new Set(s).add(id));
+        setItens((lista) => lista.map((i) => (i.id === id ? { ...i, feito: novo } : i)));
+        try {
+            aplicarLista(await rotinaService.definirFeito(id, novo));
+        } catch (err) {
+            setItens((lista) => lista.map((i) => (i.id === id ? { ...i, feito: item.feito } : i)));
+            toast({
+                title: "Não foi possível marcar",
+                description: err instanceof Error ? err.message : "Tente novamente.",
+                variant: "destructive",
+            });
+        } finally {
+            setMarcando((s) => {
+                const n = new Set(s);
+                n.delete(id);
+                return n;
+            });
+        }
     }
 
     async function remover(id: string) {
-        setItens(await rotinaService.remove(id));
-        toast({ title: "Item removido" });
+        const item = itens.find((i) => i.id === id);
+        const ok = await confirmDialog({
+            title: "Remover da rotina?",
+            description: item ? `${item.titulo} (${item.hora}) sai da sua rotina.` : "O item sai da sua rotina.",
+            confirmLabel: "Remover",
+        });
+        if (!ok) return;
+        try {
+            aplicarLista(await rotinaService.remove(id));
+            toast({ title: "Item removido" });
+        } catch (err) {
+            toast({
+                title: "Não foi possível remover",
+                description: err instanceof Error ? err.message : "Tente novamente.",
+                variant: "destructive",
+            });
+        }
     }
 
     async function salvar(e: React.FormEvent) {
@@ -109,7 +168,7 @@ export default function RotinaPage() {
 
         setSalvando(true);
         try {
-            setItens(
+            aplicarLista(
                 await rotinaService.add({
                     hora: form.hora,
                     titulo: form.titulo.trim(),

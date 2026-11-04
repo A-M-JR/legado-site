@@ -5,6 +5,7 @@ import {
     Heart,
     Plus,
     Calendar,
+    Loader2,
     type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -17,8 +18,25 @@ import { MiPageHeader } from "../components/MiPageHeader";
 import { MiDemoModal } from "../components/MiDemoModal";
 import { MoodSelector } from "../components/MoodSelector";
 import { useMelhorIdade } from "../context/MelhorIdadeContext";
-import { saudeService } from "../services/saudeService";
+import { diaDoRegistro, saudeService } from "../services/saudeService";
+import { fmtHora, hojeSP } from "@/modules/medicina-preventiva/lib/datas";
 import type { HumorTipo, RegistroSaude } from "../types";
+
+/** "Hoje, 14:30" ou "03/11, 14:30" (o card antes mostrava só a hora, mesmo de dias atrás). */
+function quandoRegistro(timeLabel: string): string {
+    const hora = fmtHora(timeLabel);
+    const dia = diaDoRegistro(timeLabel);
+    if (dia === hojeSP()) return hora ? `Hoje, ${hora}` : "Hoje";
+    const [, m, d] = dia.split("-");
+    return d && m ? `${d}/${m}${hora ? `, ${hora}` : ""}` : hora;
+}
+
+/** Hora escolhida no formulário ("HH:MM") vira data/hora de hoje em Brasília. */
+function timeLabelDeHoje(hora: string): string | undefined {
+    if (!/^\d{2}:\d{2}$/.test(hora)) return undefined;
+    const d = new Date(`${hojeSP()}T${hora}:00-03:00`);
+    return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+}
 
 const TIPOS = [
     { key: "pressao", label: "Pressão Arterial", unit: "mmHg", icon: Activity, color: "text-blue-600 bg-blue-50" },
@@ -26,17 +44,42 @@ const TIPOS = [
     { key: "batimentos", label: "Batimentos", unit: "BPM", icon: Heart, color: "text-rose-600 bg-rose-50" },
 ] as const;
 
-const FORM_INICIAL = { tipo: "Pressão Arterial", value: "", unit: "mmHg", note: "" };
+const FORM_INICIAL = { tipo: "Pressão Arterial", value: "", unit: "mmHg", note: "", hora: "" };
 
 export default function SaudePage() {
     const { profile, updateHumor } = useMelhorIdade();
     const [historico, setHistorico] = useState<RegistroSaude[]>([]);
     const [modalOpen, setModalOpen] = useState(false);
     const [form, setForm] = useState(FORM_INICIAL);
+    const [salvando, setSalvando] = useState(false);
+    const [carregando, setCarregando] = useState(true);
+    const [erroLista, setErroLista] = useState(false);
+
+    function carregar() {
+        setCarregando(true);
+        setErroLista(false);
+        saudeService
+            .list()
+            .then(setHistorico)
+            .catch(() => setErroLista(true))
+            .finally(() => setCarregando(false));
+    }
 
     useEffect(() => {
-        saudeService.list().then(setHistorico);
+        carregar();
     }, []);
+
+    async function mudarHumor(h: HumorTipo) {
+        try {
+            await updateHumor(h);
+        } catch (err) {
+            toast({
+                title: "Não foi possível salvar como você está",
+                description: err instanceof Error ? err.message : "Tente novamente.",
+                variant: "destructive",
+            });
+        }
+    }
 
     const grouped = useMemo(() => saudeService.groupByDate(historico), [historico]);
 
@@ -47,23 +90,37 @@ export default function SaudePage() {
             value: "",
             unit: t?.unit || "mmHg",
             note: "",
+            hora: "",
         });
         setModalOpen(true);
     }
 
     async function salvar(e: React.FormEvent) {
         e.preventDefault();
-        setHistorico(
-            await saudeService.add({
+        if (salvando) return;
+        setSalvando(true);
+        try {
+            const lista = await saudeService.add({
                 tipo: form.tipo,
                 value: form.value || "—",
                 unit: form.unit,
                 note: form.note,
-            })
-        );
-        setForm(FORM_INICIAL);
-        setModalOpen(false);
-        toast({ title: "Registro salvo" });
+                timeLabel: timeLabelDeHoje(form.hora),
+            });
+            if (lista) setHistorico(lista);
+            else carregar();
+            setForm(FORM_INICIAL);
+            setModalOpen(false);
+            toast({ title: "Registro salvo" });
+        } catch (err) {
+            toast({
+                title: "Erro ao salvar",
+                description: err instanceof Error ? err.message : "Tente novamente.",
+                variant: "destructive",
+            });
+        } finally {
+            setSalvando(false);
+        }
     }
 
     return (
@@ -77,7 +134,7 @@ export default function SaudePage() {
             <MiCard variant="soft" className="p-4 sm:p-5 space-y-3">
                 <MoodSelector
                     value={profile.humorAtual}
-                    onChange={(h: HumorTipo) => updateHumor(h)}
+                    onChange={(h: HumorTipo) => mudarHumor(h)}
                 />
             </MiCard>
 
@@ -96,14 +153,7 @@ export default function SaudePage() {
                                 label={t.label}
                                 value={ultimo?.value || "—"}
                                 unit={ultimo?.unit || t.unit}
-                                time={
-                                    ultimo
-                                        ? new Date(ultimo.timeLabel).toLocaleTimeString("pt-BR", {
-                                              hour: "2-digit",
-                                              minute: "2-digit",
-                                          })
-                                        : "Sem registro"
-                                }
+                                time={ultimo ? quandoRegistro(ultimo.timeLabel) : "Sem registro"}
                                 colorClass={t.color}
                                 onAdd={() => openModal(t.key)}
                             />
@@ -114,7 +164,20 @@ export default function SaudePage() {
 
             <section className="space-y-4">
                 <h2 className="text-base sm:text-lg font-bold text-[#255f4f]">Histórico</h2>
-                {Object.keys(grouped).length === 0 ? (
+                {carregando && historico.length === 0 ? (
+                    <MiCard variant="soft" className="p-6 flex justify-center">
+                        <Loader2 className="h-6 w-6 animate-spin text-[#9db4aa]" />
+                    </MiCard>
+                ) : erroLista ? (
+                    <MiCard variant="soft" className="p-6 text-center space-y-3">
+                        <p className="text-sm text-[#6b8c7d]">
+                            Não foi possível carregar seus registros. Confira a internet.
+                        </p>
+                        <Button variant="outline" size="sm" onClick={carregar}>
+                            Tentar de novo
+                        </Button>
+                    </MiCard>
+                ) : Object.keys(grouped).length === 0 ? (
                     <p className="text-sm text-[#9db4aa] text-center py-8">Nenhum registro ainda.</p>
                 ) : (
                     Object.entries(grouped).map(([date, items]) => (
@@ -142,10 +205,7 @@ export default function SaudePage() {
                                                         {item.tipo}
                                                     </p>
                                                     <p className="text-xs text-[#9db4aa] truncate">
-                                                        {new Date(item.timeLabel).toLocaleTimeString("pt-BR", {
-                                                            hour: "2-digit",
-                                                            minute: "2-digit",
-                                                        })}
+                                                        {fmtHora(item.timeLabel)}
                                                         {item.note ? ` — ${item.note}` : ""}
                                                     </p>
                                                 </div>
@@ -230,14 +290,11 @@ export default function SaudePage() {
                             <span className="text-xs font-semibold text-[#6b8c7d]">Horário</span>
                             <Input
                                 type="time"
-                                onChange={(e) =>
-                                    setForm({
-                                        ...form,
-                                        note: e.target.value ? `Horário: ${e.target.value}` : form.note,
-                                    })
-                                }
+                                value={form.hora}
+                                onChange={(e) => setForm({ ...form, hora: e.target.value })}
                                 className="rounded-xl h-12"
                             />
+                            <span className="block text-[11px] text-[#9db4aa]">Em branco = agora</span>
                         </label>
                     </div>
                     <label className="block space-y-1.5">
@@ -260,9 +317,10 @@ export default function SaudePage() {
                         </Button>
                         <Button
                             type="submit"
+                            disabled={salvando}
                             className="flex-1 rounded-xl h-12 bg-[#5ba58c] text-white"
                         >
-                            Salvar
+                            {salvando ? "Salvando..." : "Salvar"}
                         </Button>
                     </div>
                 </form>

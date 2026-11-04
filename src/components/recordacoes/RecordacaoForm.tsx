@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { CheckCircle2, Cross, Heart, ImageIcon, Loader2, Star, User, Video, X } from "lucide-react";
-import { MAX_RECORDACAO_MENSAGEM, MAX_RECORDACAO_NOME, validateMediaFile } from "@/lib/validation";
+import imageCompression from "browser-image-compression";
+import { MAX_RECORDACAO_MENSAGEM, MAX_RECORDACAO_NOME, validateMediaUpload } from "@/lib/validation";
 import { formatBR } from "@/utils/formatDateToBR";
 import clsx from "clsx";
 import { COR, Coroa, Divisor } from "@/components/recordacoes/Ornamentos";
@@ -29,6 +30,30 @@ type Props = {
     }) => void | Promise<void>;
 };
 
+// Foto de celular (3–8 MB, às vezes HEIC) é reduzida aqui antes de chegar ao onSubmit:
+// assim toda tela que usa o formulário recebe um arquivo leve, que abre em qualquer navegador.
+const FOTO_LADO_MAX = 1600;
+const FOTO_MAX_MB = 1.5;
+const FOTO_LIMITE_MS = 60_000;
+
+async function reduzirFoto(file: File): Promise<File> {
+    const heic = /heic|heif/i.test(file.type);
+    const reduzida = await Promise.race([
+        imageCompression(file, {
+            maxWidthOrHeight: FOTO_LADO_MAX,
+            maxSizeMB: FOTO_MAX_MB,
+            useWebWorker: true,
+            initialQuality: 0.8,
+            ...(heic ? { fileType: "image/jpeg" } : {}),
+        }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("tempo esgotado")), FOTO_LIMITE_MS)),
+    ]);
+    const tipo = reduzida.type || (heic ? "image/jpeg" : file.type);
+    const ext = tipo === "image/png" ? "png" : tipo === "image/webp" ? "webp" : tipo === "image/gif" ? "gif" : "jpg";
+    const base = file.name.replace(/\.[^.]+$/, "") || "foto";
+    return new File([reduzida], `${base}.${ext}`, { type: tipo });
+}
+
 export default function RecordacaoForm({
     person,
     title = "Deixe sua recordação",
@@ -49,6 +74,7 @@ export default function RecordacaoForm({
     const [file, setFile] = useState<File | null>(null);
     const [previewUrl, setPreviewUrl] = useState<string | null>(null);
     const [erro, setErro] = useState<string | null>(null);
+    const [preparando, setPreparando] = useState(false);
 
     const isVideo = file?.type.startsWith("video/") ?? false;
 
@@ -74,7 +100,7 @@ export default function RecordacaoForm({
 
     function handleFileChange(selected: File | null) {
         if (!selected) return;
-        const validationError = validateMediaFile(selected);
+        const validationError = validateMediaUpload(selected);
         if (validationError) {
             setErro(validationError);
             return;
@@ -102,8 +128,24 @@ export default function RecordacaoForm({
             return;
         }
         setErro(null);
-        await onSubmit({ mensagem: mensagem.trim(), nome: nome.trim(), anonimo, file });
+
+        let arquivo = file;
+        if (file && file.type.startsWith("image/")) {
+            setPreparando(true);
+            try {
+                arquivo = await reduzirFoto(file);
+            } catch (e) {
+                console.error("Erro ao reduzir a foto:", e);
+                setErro("Não conseguimos preparar esta foto. Tente outra foto ou envie sem foto.");
+                return;
+            } finally {
+                setPreparando(false);
+            }
+        }
+        await onSubmit({ mensagem: mensagem.trim(), nome: nome.trim(), anonimo, file: arquivo });
     }
+
+    const ocupado = loading || preparando;
 
     return (
         <form onSubmit={handleSubmit} className="w-full space-y-5">
@@ -218,9 +260,14 @@ export default function RecordacaoForm({
                 <input
                     id={inputId}
                     type="file"
-                    accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+                    accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,video/mp4,video/webm,video/quicktime"
                     className="sr-only"
-                    onChange={(e) => handleFileChange(e.target.files?.[0] || null)}
+                    onChange={(e) => {
+                        const escolhido = e.target.files?.[0] || null;
+                        // Limpa o campo para dar para escolher o mesmo arquivo de novo (depois de remover/erro).
+                        e.target.value = "";
+                        handleFileChange(escolhido);
+                    }}
                 />
                 {!previewUrl ? (
                     <label
@@ -235,7 +282,7 @@ export default function RecordacaoForm({
                             <Video className="h-6 w-6" />
                         </div>
                         <span className="text-sm font-semibold text-[#255f4f]">Toque para escolher mídia</span>
-                        <span className="text-xs text-[#9db4aa]">Foto até 2MB · Vídeo curto até 15MB</span>
+                        <span className="text-xs text-[#9db4aa]">Foto do celular (ajustamos o tamanho para você) · Vídeo curto até 15MB</span>
                     </label>
                 ) : (
                     <div className="relative rounded-2xl overflow-hidden border border-[#e6efe9] bg-black/5">
@@ -293,16 +340,16 @@ export default function RecordacaoForm({
 
             <button
                 type="submit"
-                disabled={loading}
+                disabled={ocupado}
                 className={clsx(
                     "w-full text-white py-4 rounded-2xl font-bold text-base shadow-lg flex items-center justify-center gap-2 transition active:scale-[0.99] disabled:opacity-60",
                     memorial ? "bg-[#2f6b5c] hover:bg-[#275a4d]" : "bg-[#5ba58c] hover:bg-[#4a8a75]"
                 )}
             >
-                {loading ? (
+                {ocupado ? (
                     <>
                         <Loader2 className="h-5 w-5 animate-spin" />
-                        Enviando...
+                        {preparando ? "Preparando a foto..." : "Enviando..."}
                     </>
                 ) : (
                     <>

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { supabase } from "@/lib/supabaseClient";
 import { Lock, ArrowRight, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { mensagemErro } from "@/lib/erros";
 import logo from "@/assets/logo-ilc.png";
 
 export default function RedefinirSenhaPage() {
@@ -41,7 +42,10 @@ export default function RedefinirSenhaPage() {
       toast({
         variant: "destructive",
         title: "Erro ao redefinir senha",
-        description: error.message,
+        // Sem sessão aqui = o link do e-mail expirou ou já foi usado (não "sessão expirou, entre de novo").
+        description: /auth session missing|session.*(not found|expired)|invalid.*token|otp_expired/i.test(error.message ?? "")
+          ? "O link expirou ou já foi usado. Peça um novo em \"Esqueci minha senha\"."
+          : mensagemErro(error, "Não foi possível redefinir a senha. Tente novamente."),
       });
       return;
     }

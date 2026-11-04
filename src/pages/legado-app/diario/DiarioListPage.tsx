@@ -36,22 +36,40 @@ export default function DiarioListPage({
   const navigate = useNavigate();
   const [items, setItems] = useState<Diario[]>([]);
   const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
 
   useEffect(() => {
     (async () => {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) return;
-      const { data, error } = await supabase
-        .from("diarios_luto")
-        .select("*")
-        .eq("auth_id", user.id)
-        .order("created_at", { ascending: false });
-      if (!error && data) setItems(data as Diario[]);
-      setLoading(false);
+      setLoading(true);
+      setErro(false);
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (!user) {
+          setErro(true);
+          return;
+        }
+        const { data, error } = await supabase
+          .from("diarios_luto")
+          .select("*")
+          .eq("auth_id", user.id)
+          .order("created_at", { ascending: false });
+        if (error) {
+          console.error("Erro ao carregar diário:", error);
+          setErro(true);
+          return;
+        }
+        setItems((data ?? []) as Diario[]);
+      } catch (e) {
+        console.error("Erro ao carregar diário:", e);
+        setErro(true);
+      } finally {
+        setLoading(false);
+      }
     })();
-  }, []);
+  }, [tentativa]);
 
   async function remover(id: string) {
     const ok = await confirmDialog({
@@ -59,8 +77,8 @@ export default function DiarioListPage({
       description: "Essa ação não pode ser desfeita.",
     });
     if (!ok) return;
-    const { error } = await supabase.from("diarios_luto").delete().eq("id", id);
-    if (error) {
+    const { data: removidas, error } = await supabase.from("diarios_luto").delete().eq("id", id).select("id");
+    if (error || !removidas?.length) {
       toast({ variant: "destructive", title: "Erro", description: "Não foi possível excluir a entrada." });
     } else {
       setItems((prev) => prev.filter((i) => i.id !== id));
@@ -87,7 +105,7 @@ export default function DiarioListPage({
     return d.toLocaleString();
   }
 
-  const empty = useMemo(() => !loading && items.length === 0, [loading, items]);
+  const empty = useMemo(() => !loading && !erro && items.length === 0, [loading, erro, items]);
 
   return (
     <LegadoLayout
@@ -117,6 +135,17 @@ export default function DiarioListPage({
                 className="h-32 w-full bg-white/50 animate-pulse rounded-2xl border border-tema-borda"
               />
             ))}
+          </div>
+        ) : erro ? (
+          <div className="text-center text-tema-texto bg-white/60 backdrop-blur-sm border border-tema-borda rounded-2xl p-8 shadow-sm mx-1">
+            <p className="font-bold text-lg text-tema-titulo">Não foi possível carregar o diário.</p>
+            <p className="text-sm mt-2 opacity-80">Confira sua internet e tente de novo.</p>
+            <button
+              className="mt-6 text-[#6c63ff] font-bold hover:underline"
+              onClick={() => setTentativa((t) => t + 1)}
+            >
+              Tentar de novo
+            </button>
           </div>
         ) : empty ? (
           <div className="text-center text-tema-texto bg-white/60 backdrop-blur-sm border border-tema-borda rounded-2xl p-8 shadow-sm mx-1">

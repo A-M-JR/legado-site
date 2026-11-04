@@ -23,6 +23,8 @@ import {
 
 import { toast } from "@/hooks/use-toast";
 import { Loader2, Upload, X, FileText } from "lucide-react";
+import { enviarContrato } from "@/lib/arquivoPrivado";
+import { abrirContrato } from "./contrato";
 
 interface EditarParceiroProps {
     open: boolean;
@@ -127,37 +129,10 @@ export default function EditarParceiro({
             }
 
             // Upload novo CONTRATO
+            // Bucket privado (LGPD): grava o caminho; a tela gera URL assinada para abrir.
             if (contratoFile) {
-                const ext = contratoFile.name.split(".").pop();
-                const fileName = `contrato-${parceiro.id}-${Date.now()}.${ext}`;
-
-                // 1. Faz o upload
-                const { error: uploadError } = await supabase.storage
-                    .from("parceiros-contratos")
-                    .upload(fileName, contratoFile, {
-                        contentType: 'application/pdf', // Garante que o navegador entenda que é PDF
-                        upsert: true
-                    });
-
-                if (uploadError) {
-                    console.error("Erro detalhado do Storage:", uploadError);
-                    throw new Error(`Falha no upload: ${uploadError.message}`);
-                }
-
-                // 2. Pega a URL pública IMEDIATAMENTE após o upload
-                const { data: urlData } = supabase.storage
-                    .from("parceiros-contratos")
-                    .getPublicUrl(fileName);
-
-                if (!urlData?.publicUrl) {
-                    throw new Error("Não foi possível gerar a URL pública do contrato.");
-                }
-
-                // 3. Atribui à variável que vai para o banco
-                contratoUrl = urlData.publicUrl;
+                contratoUrl = await enviarContrato(contratoFile, parceiro.id);
                 dataContrato = new Date().toISOString();
-
-                console.log("URL gerada com sucesso:", contratoUrl);
             }
 
             const { error } = await supabase
@@ -318,15 +293,14 @@ export default function EditarParceiro({
                         <Label>Contrato</Label>
                         {contratoAtual && !contratoFile ? (
                             <div className="space-y-2">
-                                <a
-                                    href={`${contratoAtual}?t=${Date.now()}`} // Adiciona um timestamp para evitar cache do navegador
-                                    target="_blank"
-                                    rel="noopener noreferrer"
+                                <button
+                                    type="button"
+                                    onClick={() => abrirContrato(contratoAtual)}
                                     className="flex items-center gap-2 text-sm text-blue-600 hover:underline font-medium"
                                 >
                                     <FileText className="h-4 w-4" />
                                     Ver contrato atual (Abrir em nova aba)
-                                </a>
+                                </button>
                                 <label className="flex cursor-pointer items-center justify-center gap-2 rounded-md border-2 border-dashed p-3 hover:border-gray-400">
                                     <Upload className="h-4 w-4 text-gray-400" />
                                     <span className="text-sm text-gray-600">

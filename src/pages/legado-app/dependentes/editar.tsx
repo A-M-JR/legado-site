@@ -11,6 +11,8 @@ import LegadoNav, { LEGADO_NAV_ESPACO } from "@/components/legado/LegadoNav";
 import "@/styles/legado-app.css";
 import { mensagemErro } from "@/lib/erros";
 import { useVoltar } from "@/hooks/use-voltar";
+import { uploadImagem } from "@/lib/uploadImage";
+import { validateImageType } from "@/lib/validation";
 
 export default function EditarDependentePage() {
     const { id } = useParams();
@@ -65,10 +67,13 @@ export default function EditarDependentePage() {
     function handleImageChange(e: React.ChangeEvent<HTMLInputElement>) {
         const file = e.target.files?.[0];
         if (file) {
-            if (file.size > 1024 * 1024) {
-                setAlerta("Selecione uma imagem com menos de 1MB.");
+            // Só o formato aqui: o tamanho é reduzido no envio (antes recusava foto de celular acima de 1MB).
+            const erroTipo = validateImageType(file);
+            if (erroTipo) {
+                setAlerta(erroTipo);
                 return;
             }
+            setAlerta("");
             setImagem(file);
             setImagemPreview(URL.createObjectURL(file));
         }
@@ -104,20 +109,17 @@ export default function EditarDependentePage() {
             let imagemUrl = imagemAtual;
 
             if (imagem && id) {
-                const fileExt = imagem.name.split(".").pop();
-                const fileName = `dependente_${id}_${Date.now()}.${fileExt}`;
-                const filePath = `perfil/${fileName}`;
-
-                // Upload no bucket
-                const { error: uploadError } = await supabase.storage
-                    .from("dependentes")
-                    .upload(filePath, imagem, { upsert: true });
-
-                if (uploadError) throw uploadError;
-
-                // Obter URL pública
-                const { data: urlData } = supabase.storage.from("dependentes").getPublicUrl(filePath);
-                imagemUrl = urlData.publicUrl;
+                // Comprime (HEIC vira JPEG) e envia.
+                let motivo = "";
+                const url = await uploadImagem({
+                    file: imagem,
+                    bucket: "dependentes",
+                    folder: "perfil",
+                    filename: `dependente_${id}_${Date.now()}.jpg`,
+                    onErro: (m) => (motivo = m),
+                });
+                if (!url) throw new Error(motivo || "Não foi possível enviar a foto.");
+                imagemUrl = url;
             }
 
             // Converte data para formato ISO
@@ -125,7 +127,7 @@ export default function EditarDependentePage() {
             const dataISO = `${y}-${m}-${d}`;
 
             // Atualiza dados no banco
-            const { error: updateError } = await supabase
+            const { data: atualizados, error: updateError } = await supabase
                 .from("dependentes")
                 .update({
                     nome: limparNome(nome),
@@ -136,9 +138,12 @@ export default function EditarDependentePage() {
                     email: isMaster ? email : null,
                     imagem_url: imagemUrl,
                 })
-                .eq("id", id);
+                .eq("id", id)
+                .select("id");
 
             if (updateError) throw updateError;
+            // 0 linhas = nada foi gravado (sem permissão ou cadastro removido).
+            if (!atualizados?.length) throw new Error("Não foi possível salvar. Você não tem permissão ou o cadastro foi removido.");
 
             setAlerta("Dados salvos com sucesso!");
             setTimeout(() => voltarSeguro(), 1600);

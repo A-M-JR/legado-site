@@ -2,6 +2,8 @@ import { QRCodeCanvas } from "qrcode.react";
 import { Share2, X, Copy, Check } from "lucide-react";
 import { useState } from "react";
 import { buildConviteWhatsAppUrl, buildMpMensagemPublicUrl } from "../lib/convitePublico";
+import { copiarTexto } from "@/lib/abrirLink";
+import { toast } from "@/hooks/use-toast";
 
 type Props = {
     open: boolean;
@@ -19,13 +21,20 @@ export function MpConviteFamilia({ open, onClose, titularId, pessoaId, pessoaNom
     const link = buildMpMensagemPublicUrl(titularId, pessoaId);
 
     async function copiarLink() {
-        try {
-            await navigator.clipboard.writeText(link);
+        if (await copiarTexto(link)) {
             setCopiado(true);
             setTimeout(() => setCopiado(false), 2000);
-        } catch {
-            setCopiado(false);
+            return;
         }
+        // Não deu para copiar: oferece o compartilhamento do aparelho ou pede para copiar à mão.
+        if (navigator.share) {
+            await navigator.share({ url: link }).catch(() => undefined);
+            return;
+        }
+        toast({
+            title: "Não foi possível copiar",
+            description: "Toque e segure o link acima para copiar.",
+        });
     }
 
     return (
@@ -61,7 +70,7 @@ export function MpConviteFamilia({ open, onClose, titularId, pessoaId, pessoaNom
                     <QRCodeCanvas value={link} size={180} level="H" />
                 </div>
 
-                <p className="text-[11px] text-[#9db4aa] text-center break-all px-2 mb-4">{link}</p>
+                <p className="text-[11px] text-[#9db4aa] text-center break-all px-2 mb-4 select-all">{link}</p>
 
                 <div className="w-full space-y-2">
                     <button

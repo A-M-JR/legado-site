@@ -9,6 +9,7 @@ import {
     Sun,
     Plus,
     User,
+    Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -90,12 +91,32 @@ export default function CuidadoPage() {
     const [modalNova, setModalNova] = useState(false);
     const [detalhe, setDetalhe] = useState<CuidadoTarefa | null>(null);
     const [form, setForm] = useState(() => createFormInicial(profile));
+    const [salvando, setSalvando] = useState(false);
+    const [carregando, setCarregando] = useState(true);
+    const [erroLista, setErroLista] = useState(false);
+    // Tarefas com marcação em andamento (bloqueia toque duplo).
+    const [marcando, setMarcando] = useState<Set<string>>(new Set());
 
     const responsaveis = useMemo(() => buildResponsaveis(profile), [profile]);
 
+    function carregar() {
+        setCarregando(true);
+        setErroLista(false);
+        cuidadoService
+            .list()
+            .then(setTarefas)
+            .catch(() => setErroLista(true))
+            .finally(() => setCarregando(false));
+    }
+
+    function aplicarLista(lista: CuidadoTarefa[] | null) {
+        if (lista) setTarefas(lista);
+        else carregar();
+    }
+
     useEffect(() => {
-        refreshProfile();
-        cuidadoService.list().then(setTarefas);
+        refreshProfile().catch(() => {});
+        carregar();
     }, [refreshProfile]);
 
     useEffect(() => {
@@ -117,26 +138,60 @@ export default function CuidadoPage() {
 
     const grouped = useMemo(() => cuidadoService.groupByPeriodo(filtered), [filtered]);
 
-    async function toggle(id: string) {
-        setTarefas(await cuidadoService.toggleFeito(id));
+    /** Marca na hora (sem esperar o servidor) com o valor escolhido e desfaz se a gravação falhar. */
+    async function definirFeito(id: string, novo: boolean) {
+        const tarefa = tarefas.find((t) => t.id === id);
+        if (!tarefa || marcando.has(id) || tarefa.feito === novo) return;
+
+        setMarcando((s) => new Set(s).add(id));
+        setTarefas((lista) => lista.map((t) => (t.id === id ? { ...t, feito: novo } : t)));
+        setDetalhe((d) => (d?.id === id ? { ...d, feito: novo } : d));
+        try {
+            aplicarLista(await cuidadoService.definirFeito(tarefa, novo));
+        } catch (err) {
+            setTarefas((lista) => lista.map((t) => (t.id === id ? { ...t, feito: tarefa.feito } : t)));
+            setDetalhe((d) => (d?.id === id ? { ...d, feito: tarefa.feito } : d));
+            toast({
+                title: "Não foi possível marcar",
+                description: err instanceof Error ? err.message : "Tente novamente.",
+                variant: "destructive",
+            });
+        } finally {
+            setMarcando((s) => {
+                const n = new Set(s);
+                n.delete(id);
+                return n;
+            });
+        }
     }
 
     async function salvar(e: React.FormEvent) {
         e.preventDefault();
-        if (!form.titulo || !form.hora) return;
-        setTarefas(
-            await cuidadoService.add({
-                hora: form.hora,
-                titulo: form.titulo,
-                desc: form.desc,
-                tipo: form.tipo,
-                periodo: form.periodo,
-                responsavel: form.responsavel,
-            })
-        );
-        setForm(createFormInicial(profile));
-        setModalNova(false);
-        toast({ title: "Cuidado registrado" });
+        if (!form.titulo.trim() || !form.hora || salvando) return;
+        setSalvando(true);
+        try {
+            aplicarLista(
+                await cuidadoService.add({
+                    hora: form.hora,
+                    titulo: form.titulo.trim(),
+                    desc: form.desc,
+                    tipo: form.tipo,
+                    periodo: form.periodo,
+                    responsavel: form.responsavel,
+                })
+            );
+            setForm(createFormInicial(profile));
+            setModalNova(false);
+            toast({ title: "Cuidado registrado" });
+        } catch (err) {
+            toast({
+                title: "Erro ao salvar",
+                description: err instanceof Error ? err.message : "Tente novamente.",
+                variant: "destructive",
+            });
+        } finally {
+            setSalvando(false);
+        }
     }
 
     return (
@@ -190,6 +245,22 @@ export default function CuidadoPage() {
                     );
                 })}
             </div>
+
+            {carregando && tarefas.length === 0 && (
+                <MiCard variant="soft" className="p-6 flex justify-center">
+                    <Loader2 className="h-6 w-6 animate-spin text-[#9db4aa]" />
+                </MiCard>
+            )}
+            {erroLista && !carregando && (
+                <MiCard variant="soft" className="p-6 text-center space-y-3">
+                    <p className="text-sm text-[#6b8c7d]">
+                        Não foi possível carregar seus cuidados. Confira a internet.
+                    </p>
+                    <Button variant="outline" size="sm" onClick={carregar}>
+                        Tentar de novo
+                    </Button>
+                </MiCard>
+            )}
 
             <div className="space-y-6">
                 {(["manha", "tarde", "noite"] as const).map((periodKey) => {
@@ -275,8 +346,10 @@ export default function CuidadoPage() {
                                                     type="button"
                                                     onClick={(e) => {
                                                         e.stopPropagation();
-                                                        toggle(t.id);
+                                                        definirFeito(t.id, !t.feito);
                                                     }}
+                                                    disabled={marcando.has(t.id)}
+                                                    aria-label={t.feito ? "Marcar pendente" : "Marcar como feito"}
                                                     className="shrink-0"
                                                 >
                                                     {t.feito ? (
@@ -399,8 +472,12 @@ export default function CuidadoPage() {
                         >
                             Cancelar
                         </Button>
-                        <Button type="submit" className="flex-1 rounded-xl h-12 bg-[#5ba58c] text-white">
-                            Salvar
+                        <Button
+                            type="submit"
+                            disabled={salvando}
+                            className="flex-1 rounded-xl h-12 bg-[#5ba58c] text-white"
+                        >
+                            {salvando ? "Salvando..." : "Salvar"}
                         </Button>
                     </div>
                 </form>
@@ -426,10 +503,8 @@ export default function CuidadoPage() {
                         )}
                         <Button
                             className="w-full rounded-xl h-12 bg-[#5ba58c] text-white"
-                            onClick={() => {
-                                toggle(detalhe.id);
-                                setDetalhe({ ...detalhe, feito: !detalhe.feito });
-                            }}
+                            disabled={marcando.has(detalhe.id)}
+                            onClick={() => definirFeito(detalhe.id, !detalhe.feito)}
                         >
                             {detalhe.feito ? "Marcar pendente" : "Marcar como feito"}
                         </Button>

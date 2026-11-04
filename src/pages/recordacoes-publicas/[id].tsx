@@ -6,49 +6,59 @@ import { supabase } from '@/lib/supabaseClient';
 import RecordacaoForm, { type HomenageadoInfo } from '@/components/recordacoes/RecordacaoForm';
 import { Loader2, ScrollText } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
+import { comLimite, FalhaDeRede } from '@/lib/sessao';
+import { mensagemErro } from '@/lib/erros';
+
+// Vídeo de até 15 MB em 4G fraco leva mais que os 12 s padrão.
+const LIMITE_VIDEO_MS = 120_000;
+const LIMITE_FOTO_MS = 60_000;
 
 export default function RecordacaoPublica() {
     const { id: dependenteId } = useParams();
     const [enviando, setEnviando] = useState(false);
     const [carregandoDependente, setCarregandoDependente] = useState(true);
     const [dependenteNaoEncontrado, setDependenteNaoEncontrado] = useState(false);
+    const [semConexao, setSemConexao] = useState(false);
+    const [tentativa, setTentativa] = useState(0);
     const [dependente, setDependente] = useState<HomenageadoInfo | null>(null);
     const navigate = useNavigate();
 
     useEffect(() => {
+        let ignorar = false;
         const fetchDependente = async () => {
             if (!dependenteId) return;
             setCarregandoDependente(true);
             setDependenteNaoEncontrado(false);
+            setSemConexao(false);
             const cleanId = dependenteId.trim();
+            const colunas = 'nome, data_nascimento, data_falecimento, imagem_url, falecido';
 
-            const { data, error } = await supabase
-                .from('dependentes')
-                .select('nome, data_nascimento, data_falecimento, imagem_url, falecido')
-                .eq('id', cleanId)
-                .single();
-
-            if (!data || error) {
-                const { data: titularData, error: titularError } = await supabase
-                    .from('titulares')
-                    .select('nome, data_nascimento, data_falecimento, imagem_url, falecido')
-                    .eq('id', cleanId)
-                    .single();
-
-                if (titularData && !titularError) {
-                    setDependente(titularData);
-                } else {
-                    setDependente(null);
-                    setDependenteNaoEncontrado(true);
+            try {
+                // maybeSingle: "não existe" volta data null (sem erro); erro aqui é rede/servidor.
+                const dep = await comLimite(supabase.from('dependentes').select(colunas).eq('id', cleanId).maybeSingle());
+                if (dep.error) throw dep.error;
+                let pessoa = dep.data;
+                if (!pessoa) {
+                    const tit = await comLimite(supabase.from('titulares').select(colunas).eq('id', cleanId).maybeSingle());
+                    if (tit.error) throw tit.error;
+                    pessoa = tit.data;
                 }
-            } else {
-                setDependente(data);
+                if (ignorar) return;
+                setDependente(pessoa);
+                setDependenteNaoEncontrado(!pessoa);
+            } catch (erro) {
+                console.error('Erro ao carregar homenageado:', erro);
+                if (!ignorar) setSemConexao(true);
+            } finally {
+                if (!ignorar) setCarregandoDependente(false);
             }
-            setCarregandoDependente(false);
         };
 
         fetchDependente();
-    }, [dependenteId]);
+        return () => {
+            ignorar = true;
+        };
+    }, [dependenteId, tentativa]);
 
     async function handleSubmit({
         mensagem,
@@ -64,67 +74,69 @@ export default function RecordacaoPublica() {
         if (!dependenteId) return;
 
         setEnviando(true);
+        // Arquivo já enviado: se a recordação não for gravada, é apagado (não fica órfão no armazenamento).
+        let pathEnviado: string | null = null;
+        let gravou = false;
+        // Insert que estourou o tempo pode ter gravado mesmo assim: aí o arquivo não é apagado.
+        let talvezGravou = false;
 
-        let found = false;
-        const { data: dep } = await supabase.from('dependentes').select('id').eq('id', dependenteId).maybeSingle();
-        if (dep) found = true;
+        try {
+            let imagem_url: string | null = null;
 
-        if (!found) {
-            const { data: tit } = await supabase.from('titulares').select('id').eq('id', dependenteId).maybeSingle();
-            if (tit) found = true;
-        }
+            if (file) {
+                // Foto chega já reduzida pelo RecordacaoForm (HEIC vira JPEG).
+                const ext = file.name.split('.').pop() || 'bin';
+                const path = `publicas/recordacao-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+                const video = file.type.startsWith('video/');
+                const { error: uploadError } = await comLimite(
+                    supabase.storage.from('recordacoes').upload(path, file, { contentType: file.type || undefined }),
+                    video ? LIMITE_VIDEO_MS : LIMITE_FOTO_MS
+                );
+                if (uploadError) throw uploadError;
+                pathEnviado = path;
 
-        if (!found) {
-            toast({
-                title: 'Pessoa não encontrada',
-                description: 'Não é possível enviar a recordação.',
-                variant: 'destructive',
-            });
-            setEnviando(false);
-            return;
-        }
-
-        let imagem_url: string | null = null;
-
-        if (file) {
-            const ext = file.name.split('.').pop() || 'bin';
-            const filename = `recordacao-${Date.now()}.${ext}`;
-            const path = `publicas/${filename}`;
-            const { error: uploadError } = await supabase.storage.from('recordacoes').upload(path, file);
-
-            if (uploadError) {
-                toast({
-                    title: 'Erro ao enviar arquivo',
-                    description: 'Tente novamente em instantes.',
-                    variant: 'destructive',
-                });
-                setEnviando(false);
-                return;
+                const { data: urlData } = supabase.storage.from('recordacoes').getPublicUrl(path);
+                imagem_url = urlData?.publicUrl ?? null;
             }
 
-            const { data: urlData } = supabase.storage.from('recordacoes').getPublicUrl(path);
-            imagem_url = urlData?.publicUrl ?? null;
-        }
-
-        const remetente = anonimo ? 'Anônimo' : nome || 'Anônimo';
-        const { error: insertError } = await supabase.from('recordacoes').insert({
-            dependente_id: dependenteId,
-            mensagem: `${mensagem}\n\n– ${remetente}`,
-            imagem_url,
-        });
-
-        setEnviando(false);
-
-        if (!insertError) {
+            const remetente = anonimo ? 'Anônimo' : nome || 'Anônimo';
+            const { error: insertError } = await comLimite(
+                supabase.from('recordacoes').insert({
+                    dependente_id: dependenteId,
+                    mensagem: `${mensagem}\n\n– ${remetente}`,
+                    imagem_url,
+                })
+            );
+            if (insertError) throw insertError;
+            gravou = true;
             navigate(`/recordacoes-publicas/sucesso/${dependenteId}`);
-        } else {
+        } catch (erro) {
+            console.error('Erro ao enviar recordação:', erro);
+            if (pathEnviado && erro instanceof FalhaDeRede) talvezGravou = true;
             toast({
-                title: 'Erro ao enviar a recordação',
-                description: 'Tente novamente em instantes.',
+                title: 'Não foi possível enviar a recordação',
+                // O banco devolve avisos em português (mensagem longa, muitos envios seguidos...): mostra esses;
+                // erro técnico vira mensagem genérica.
+                description:
+                    erro instanceof FalhaDeRede
+                        ? 'A internet está lenta e o envio não terminou. Tente de novo.'
+                        : mensagemErro(erro, 'Tente novamente em instantes.'),
                 variant: 'destructive',
             });
+        } finally {
+            if (pathEnviado && !gravou && !talvezGravou) {
+                supabase.storage
+                    .from('recordacoes')
+                    .remove([pathEnviado])
+                    .then(
+                        () => undefined,
+                        () => undefined
+                    );
+            }
+            setEnviando(false);
         }
     }
+
 
     return (
         <div className="min-h-screen flex items-center justify-center px-3 py-6 sm:px-4 sm:py-10" style={{ background: "#f6f1e8" }}>
@@ -152,6 +164,19 @@ export default function RecordacaoPublica() {
                     <div className="flex flex-col items-center py-16 gap-3" style={{ color: COR.folhaEscura }}>
                         <Loader2 className="h-8 w-8 animate-spin" />
                         <span className="text-sm font-medium">Carregando...</span>
+                    </div>
+                ) : semConexao ? (
+                    <div className="text-center py-16 space-y-3">
+                        <p className="font-semibold" style={{ color: COR.titulo }}>Sem conexão</p>
+                        <p className="text-sm" style={{ color: COR.texto }}>Confira sua internet e tente de novo.</p>
+                        <button
+                            type="button"
+                            onClick={() => setTentativa((t) => t + 1)}
+                            className="rounded-xl px-5 py-3 font-bold text-white active:scale-[0.98]"
+                            style={{ background: COR.titulo }}
+                        >
+                            Tentar de novo
+                        </button>
                     </div>
                 ) : dependenteNaoEncontrado ? (
                     <div className="text-center py-16">

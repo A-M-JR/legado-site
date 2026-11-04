@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabaseClient";
+import { usuarioAtual } from "@/lib/sessao";
 import type { Unidade } from "../types";
 
 export type MpScope = {
@@ -13,29 +14,39 @@ export function limparMpScope() {
     scopeCache = null;
 }
 
+/**
+ * Quem é o paciente desta conta. Fica em cache enquanto for a mesma conta.
+ * Erro de consulta lança (e não entra no cache): antes, uma falha de rede gravava "sem paciente"
+ * pelo resto da sessão e tudo passava a salvar sem titular (a clínica não via nada).
+ */
 export async function getMpScope(): Promise<MpScope | null> {
-    if (scopeCache) return scopeCache;
-
+    // Cache de outra conta (alguém entrou no mesmo aparelho sem "Sair") não vale.
     const {
-        data: { user },
-    } = await supabase.auth.getUser();
+        data: { session },
+    } = await supabase.auth.getSession();
+    if (scopeCache && session?.user?.id === scopeCache.authId) return scopeCache;
+    scopeCache = null;
+
+    const user = await usuarioAtual(supabase.auth);
     if (!user) return null;
 
-    const { data: ua } = await supabase
+    const { data: ua, error: erroUa } = await supabase
         .from("usuarios_app")
         .select("titular_id, parceiro_id")
         .eq("auth_id", user.id)
         .maybeSingle();
+    if (erroUa) throw new Error(erroUa.message);
 
     let titularId = ua?.titular_id ?? null;
     let parceiroId = ua?.parceiro_id ?? null;
 
     if (!titularId) {
-        const { data: titular } = await supabase
+        const { data: titular, error: erroTitular } = await supabase
             .from("titulares")
             .select("id")
             .eq("auth_id", user.id)
             .maybeSingle();
+        if (erroTitular) throw new Error(erroTitular.message);
         titularId = titular?.id ?? null;
     }
 
@@ -43,13 +54,14 @@ export async function getMpScope(): Promise<MpScope | null> {
     // Conta de familiar pode não ter o parceiro no próprio registro; nesse caso
     // buscamos pelo registro do titular.
     if (!parceiroId && titularId) {
-        const { data: vinculo } = await supabase
+        const { data: vinculo, error: erroVinculo } = await supabase
             .from("usuarios_app")
             .select("parceiro_id")
             .eq("titular_id", titularId)
             .not("parceiro_id", "is", null)
             .limit(1)
             .maybeSingle();
+        if (erroVinculo) throw new Error(erroVinculo.message);
         parceiroId = vinculo?.parceiro_id ?? null;
     }
 

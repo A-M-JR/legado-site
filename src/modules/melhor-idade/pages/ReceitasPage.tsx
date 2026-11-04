@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
     Pill,
     CalendarCheck,
@@ -26,7 +26,10 @@ import { MiDatePicker } from "../components/MiDatePicker";
 import { MiPageHeader } from "../components/MiPageHeader";
 import { MiDemoModal } from "../components/MiDemoModal";
 import { MI_RECEITAS_FOLDER, MI_STORAGE_BUCKET, isMiFotoUrl } from "../lib/storage";
+import { getMiScope } from "../services/miScope";
+import { ImgArquivo, RECEITAS_BUCKET } from "@/lib/arquivoPrivado";
 import { fmtDataBR, receitasService } from "../services/receitasService";
+import { hojeSP } from "@/modules/medicina-preventiva/lib/datas";
 import type { ConsultaMedica, ReceitaMedica } from "../types";
 
 const FREQUENCIA_OPCOES = [
@@ -78,6 +81,34 @@ export default function ReceitasPage() {
     const [fotoPreview, setFotoPreview] = useState<string | null>(null);
     const [enviandoFoto, setEnviandoFoto] = useState(false);
     const [salvando, setSalvando] = useState(false);
+    const [carregando, setCarregando] = useState(true);
+    const [erroLista, setErroLista] = useState(false);
+    // Muda a cada abertura/fechamento de modal: foto que termina de subir depois disso é descartada
+    // (antes podia cair na receita aberta em seguida).
+    const uploadIdRef = useRef(0);
+
+    function carregar() {
+        setCarregando(true);
+        setErroLista(false);
+        Promise.all([receitasService.listReceitas(), receitasService.listConsultas()])
+            .then(([r, c]) => {
+                setReceitas(r);
+                setConsultas(c);
+            })
+            .catch(() => setErroLista(true))
+            .finally(() => setCarregando(false));
+    }
+
+    /** null = gravou, mas recarregar falhou: tenta recarregar tudo. */
+    function aplicarReceitas(lista: ReceitaMedica[] | null) {
+        if (lista) setReceitas(lista);
+        else carregar();
+    }
+
+    function aplicarConsultas(lista: ConsultaMedica[] | null) {
+        if (lista) setConsultas(lista);
+        else carregar();
+    }
 
     const receitasAtivas = receitas.filter((r) => r.ativa !== false);
     const receitasInativas = receitas.filter((r) => r.ativa === false);
@@ -92,6 +123,8 @@ export default function ReceitasPage() {
         const freqPreset = FREQUENCIA_OPCOES.includes(
             r.frequencia as (typeof FREQUENCIA_OPCOES)[number]
         );
+        uploadIdRef.current++;
+        setEnviandoFotoEdit(false);
         setDetalhe(r);
         setFormEdit({
             medicamento: r.medicamento,
@@ -110,6 +143,7 @@ export default function ReceitasPage() {
     }
 
     function fecharEditar() {
+        uploadIdRef.current++; // descarta upload de foto em andamento
         if (fotoPreviewEdit) URL.revokeObjectURL(fotoPreviewEdit);
         setFotoPreviewEdit(null);
         setEnviandoFotoEdit(false);
@@ -118,11 +152,11 @@ export default function ReceitasPage() {
     }
 
     useEffect(() => {
-        receitasService.listReceitas().then(setReceitas);
-        receitasService.listConsultas().then(setConsultas);
+        carregar();
     }, []);
 
     function fecharNova() {
+        uploadIdRef.current++; // descarta upload de foto em andamento
         if (fotoPreview) URL.revokeObjectURL(fotoPreview);
         setFotoPreview(null);
         setEnviandoFoto(false);
@@ -164,7 +198,7 @@ export default function ReceitasPage() {
                 ? form.frequenciaOutro.trim()
                 : form.frequencia.trim();
 
-        const hojeISO = new Date().toISOString().slice(0, 10);
+        const hojeISO = hojeSP(); // depois das 21h o UTC já é amanhã
         const nova: Omit<ReceitaMedica, "id"> = {
             medicamento: form.medicamento.trim(),
             dosagem: form.dosagem.trim(),
@@ -178,21 +212,34 @@ export default function ReceitasPage() {
             observacoes: form.observacoes.trim(),
         };
 
+        const dataConsulta = form.data_consulta;
+        const medicoConsulta = form.medico.trim();
+
         setSalvando(true);
         try {
-            setReceitas(await receitasService.addReceita(nova));
-            if (form.data_consulta) {
-                setConsultas(
-                    await receitasService.addConsulta({
-                        data: dataISOParaBR(form.data_consulta),
-                        medico: form.medico,
-                        local: "—",
-                        tipo: "—",
-                    })
-                );
-            }
+            aplicarReceitas(await receitasService.addReceita(nova));
+            // A receita já está salva: fecha agora. Se a consulta falhar, avisa à parte
+            // (antes o modal ficava aberto e salvar de novo duplicava a receita).
             fecharNova();
             toast({ title: "Receita salva" });
+            if (dataConsulta) {
+                try {
+                    aplicarConsultas(
+                        await receitasService.addConsulta({
+                            data: dataISOParaBR(dataConsulta),
+                            medico: medicoConsulta,
+                            local: "—",
+                            tipo: "—",
+                        })
+                    );
+                } catch (err) {
+                    toast({
+                        title: "A receita foi salva, mas a consulta não",
+                        description: `${err instanceof Error ? err.message : "Tente novamente."} Use "Nova consulta" para registrar.`,
+                        variant: "destructive",
+                    });
+                }
+            }
         } catch (err) {
             toast({
                 title: "Erro ao salvar",
@@ -213,18 +260,23 @@ export default function ReceitasPage() {
         setFotoPreview(URL.createObjectURL(file));
         setEnviandoFoto(true);
 
-        const url = await uploadImagem({
+        const meuUpload = ++uploadIdRef.current;
+        let motivo = "";
+        const url = await enviarFotoReceita({
             file,
-            folder: MI_RECEITAS_FOLDER,
-            bucket: MI_STORAGE_BUCKET,
+            // Receita precisa ser legível na foto ampliada (512px, o padrão de avatar, ficava ilegível).
+            maxWidthOrHeight: 1600,
+            maxSizeMB: 1.5,
+            onErro: (m) => (motivo = m),
         });
+        if (meuUpload !== uploadIdRef.current) return; // modal fechado ou outra foto escolhida
 
         setEnviandoFoto(false);
 
         if (!url) {
             toast({
                 title: "Erro no upload",
-                description: "Não foi possível enviar a foto da receita.",
+                description: motivo || "Não foi possível enviar a foto da receita.",
                 variant: "destructive",
             });
             setFotoPreview(null);
@@ -244,18 +296,22 @@ export default function ReceitasPage() {
         setFotoPreviewEdit(URL.createObjectURL(file));
         setEnviandoFotoEdit(true);
 
-        const url = await uploadImagem({
+        const meuUpload = ++uploadIdRef.current;
+        let motivo = "";
+        const url = await enviarFotoReceita({
             file,
-            folder: MI_RECEITAS_FOLDER,
-            bucket: MI_STORAGE_BUCKET,
+            maxWidthOrHeight: 1600,
+            maxSizeMB: 1.5,
+            onErro: (m) => (motivo = m),
         });
+        if (meuUpload !== uploadIdRef.current) return; // modal fechado ou outra foto escolhida
 
         setEnviandoFotoEdit(false);
 
         if (!url) {
             toast({
                 title: "Erro no upload",
-                description: "Não foi possível enviar a foto da receita.",
+                description: motivo || "Não foi possível enviar a foto da receita.",
                 variant: "destructive",
             });
             setFotoPreviewEdit(null);
@@ -294,7 +350,7 @@ export default function ReceitasPage() {
 
         setSalvandoEdit(true);
         try {
-            setReceitas(
+            aplicarReceitas(
                 await receitasService.updateReceita(detalhe.id, {
                     medicamento: formEdit.medicamento.trim(),
                     dosagem: formEdit.dosagem.trim(),
@@ -328,7 +384,7 @@ export default function ReceitasPage() {
         const ativaAtual = detalhe.ativa !== false;
         const novaAtiva = !ativaAtual;
         try {
-            setReceitas(await receitasService.setAtiva(detalhe.id, novaAtiva));
+            aplicarReceitas(await receitasService.setAtiva(detalhe.id, novaAtiva));
             fecharEditar();
             toast({ title: novaAtiva ? "Receita reativada" : "Receita inativada" });
         } catch (err) {
@@ -385,10 +441,10 @@ export default function ReceitasPage() {
         setSalvandoConsulta(true);
         try {
             if (consultaEditId) {
-                setConsultas(await receitasService.updateConsulta(consultaEditId, payload));
+                aplicarConsultas(await receitasService.updateConsulta(consultaEditId, payload));
                 toast({ title: "Consulta atualizada" });
             } else {
-                setConsultas(await receitasService.addConsulta(payload));
+                aplicarConsultas(await receitasService.addConsulta(payload));
                 toast({ title: "Consulta registrada" });
             }
             fecharConsulta();
@@ -407,7 +463,7 @@ export default function ReceitasPage() {
         if (!consultaEditId) return;
         setSalvandoConsulta(true);
         try {
-            setConsultas(await receitasService.deleteConsulta(consultaEditId));
+            aplicarConsultas(await receitasService.deleteConsulta(consultaEditId));
             fecharConsulta();
             toast({ title: "Consulta desmarcada" });
         } catch (err) {
@@ -437,13 +493,29 @@ export default function ReceitasPage() {
                 </Button>
             </div>
 
+            {carregando && receitas.length === 0 && consultas.length === 0 && (
+                <MiCard variant="soft" className="p-6 flex justify-center">
+                    <Loader2 className="h-6 w-6 animate-spin text-[#9db4aa]" />
+                </MiCard>
+            )}
+            {erroLista && !carregando && (
+                <MiCard variant="soft" className="p-6 text-center space-y-3">
+                    <p className="text-sm text-[#6b8c7d]">
+                        Não foi possível carregar suas receitas e consultas. Confira a internet.
+                    </p>
+                    <Button variant="outline" size="sm" onClick={carregar}>
+                        Tentar de novo
+                    </Button>
+                </MiCard>
+            )}
+
             <section className="space-y-3">
                 <h2 className="text-base sm:text-lg font-bold text-[#255f4f] flex items-center gap-2">
                     <Pill className="h-5 w-5 text-[#5ba58c]" />
                     Receitas ativas
                 </h2>
                 <div className="grid grid-cols-1 gap-3">
-                    {receitasAtivas.length === 0 && (
+                    {receitasAtivas.length === 0 && !carregando && !erroLista && (
                         <MiCard variant="soft" className="p-6 text-center text-[#6b8c7d]">
                             Nenhuma receita ativa.
                         </MiCard>
@@ -491,7 +563,7 @@ export default function ReceitasPage() {
                     </Button>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {consultas.length === 0 && (
+                    {consultas.length === 0 && !carregando && !erroLista && (
                         <MiCard variant="soft" className="p-6 text-center text-[#6b8c7d] sm:col-span-2">
                             Nenhuma consulta registrada.
                         </MiCard>
@@ -653,8 +725,8 @@ export default function ReceitasPage() {
                             disabled={enviandoFoto}
                         />
                         {(fotoPreview || isMiFotoUrl(form.foto_url)) && (
-                            <img
-                                src={fotoPreview || form.foto_url}
+                            <ImgArquivo
+                                valor={fotoPreview || form.foto_url}
                                 alt="Preview da receita"
                                 className="mt-3 w-24 h-24 object-cover rounded-lg"
                             />
@@ -807,8 +879,8 @@ export default function ReceitasPage() {
                                 disabled={enviandoFotoEdit}
                             />
                             {(fotoPreviewEdit || isMiFotoUrl(formEdit.foto_url)) && (
-                                <img
-                                    src={fotoPreviewEdit || formEdit.foto_url}
+                                <ImgArquivo
+                                    valor={fotoPreviewEdit || formEdit.foto_url}
                                     alt="Receita"
                                     className="mt-3 w-full max-h-40 object-contain rounded-lg"
                                 />
@@ -945,8 +1017,8 @@ export default function ReceitasPage() {
                     className="fixed inset-0 z-[200] bg-black/90 flex items-center justify-center p-4"
                     onClick={() => setModalImagem(null)}
                 >
-                    <img
-                        src={modalImagem}
+                    <ImgArquivo
+                        valor={modalImagem}
                         alt="Receita"
                         className="max-w-full max-h-[85vh] rounded-xl object-contain"
                     />
@@ -954,6 +1026,18 @@ export default function ReceitasPage() {
             )}
         </div>
     );
+}
+
+/**
+ * Foto de receita vai para o bucket privado (LGPD): o banco guarda o caminho e a tela gera URL
+ * assinada. Conta sem titular não passa nas regras do bucket privado e segue no público.
+ */
+async function enviarFotoReceita(
+    opts: Omit<Parameters<typeof uploadImagem>[0], "folder" | "bucket" | "devolverCaminho">
+): Promise<string | null> {
+    const titularId = (await getMiScope().catch(() => null))?.titularId;
+    if (!titularId) return uploadImagem({ ...opts, folder: MI_RECEITAS_FOLDER, bucket: MI_STORAGE_BUCKET });
+    return uploadImagem({ ...opts, folder: `${titularId}/receitas-mi`, bucket: RECEITAS_BUCKET, devolverCaminho: true });
 }
 
 function ReceitaCard({
@@ -979,8 +1063,8 @@ function ReceitaCard({
                     className="w-full sm:w-36 h-36 sm:h-auto sm:min-h-[140px] bg-[#f4fbf8] relative shrink-0 flex items-center justify-center"
                 >
                     {isMiFotoUrl(r.foto_url) ? (
-                        <img
-                            src={r.foto_url}
+                        <ImgArquivo
+                            valor={r.foto_url}
                             alt={r.medicamento}
                             className="w-full h-full object-cover absolute inset-0"
                         />

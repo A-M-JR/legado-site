@@ -24,7 +24,26 @@ export function mapExame(row: Record<string, unknown>): ExameMp {
     };
 }
 
+/**
+ * Anexos atuais de um exame, lidos direto do banco. Lança erro em vez de devolver vazio:
+ * antes, uma falha de rede virava "sem anexos" e o update seguinte apagava todos (até o laudo da clínica).
+ */
+async function anexosAtuais(id: string): Promise<{ arquivos: ExameArquivo[]; origem: ExameMp["origem"] }> {
+    const { data, error } = await supabase
+        .from("mp_exames")
+        .select("arquivos, origem")
+        .eq("id", id)
+        .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) throw new Error("Exame não encontrado.");
+    return {
+        arquivos: Array.isArray(data.arquivos) ? (data.arquivos as ExameArquivo[]) : [],
+        origem: (data.origem as ExameMp["origem"]) ?? "paciente",
+    };
+}
+
 export const examesService = {
+    /** Lança erro se a consulta falhar (a tela mostra "tentar de novo" em vez de "nenhum exame"). */
     async list(): Promise<ExameMp[]> {
         const scope = await getMpScope();
         if (!scope) return [];
@@ -36,8 +55,16 @@ export const examesService = {
         query = applyScope(query, scope);
 
         const { data, error } = await query;
-        if (error || !data) return [];
-        return data.map(mapExame);
+        if (error) throw new Error(error.message);
+        return (data ?? []).map(mapExame);
+    },
+
+    /**
+     * Lista depois de gravar. Se só o recarregamento falhar, devolve null: o que foi gravado está
+     * salvo, e a tela não deve dizer "erro ao salvar" (a pessoa salvaria de novo e duplicaria).
+     */
+    async listaAtualizada(): Promise<ExameMp[] | null> {
+        return this.list().catch(() => null);
     },
 
     async add(exame: {
@@ -52,7 +79,7 @@ export const examesService = {
         resultadoResumo: string;
         observacoes: string;
         arquivos: ExameArquivo[];
-    }): Promise<ExameMp[]> {
+    }): Promise<ExameMp[] | null> {
         const scope = await getMpScope();
         if (!scope?.titularId) {
             throw new Error("Conta sem paciente vinculado.");
@@ -78,10 +105,10 @@ export const examesService = {
         });
         if (error) throw new Error(error.message);
 
-        return this.list();
+        return this.listaAtualizada();
     },
 
-    async update(id: string, exame: Partial<ExameMp>): Promise<ExameMp[]> {
+    async update(id: string, exame: Partial<ExameMp>): Promise<ExameMp[] | null> {
         const payload: Record<string, unknown> = {};
         if (exame.nomeExame !== undefined) payload.nome_exame = exame.nomeExame;
         if (exame.tipo !== undefined) payload.tipo = exame.tipo;
@@ -98,46 +125,54 @@ export const examesService = {
         const { error } = await supabase.from("mp_exames").update(payload).eq("id", id);
         if (error) throw new Error(error.message);
 
-        return this.list();
+        return this.listaAtualizada();
     },
 
-    async anexar(id: string, arquivo: ExameArquivo): Promise<ExameMp[]> {
+    async anexar(id: string, arquivo: ExameArquivo): Promise<ExameMp[] | null> {
         return this.anexarVarios(id, [arquivo]);
     },
 
     /** Anexa vários de uma vez, marcando que o envio partiu do paciente. */
-    async anexarVarios(id: string, novos: ExameArquivo[]): Promise<ExameMp[]> {
-        if (novos.length === 0) return this.list();
+    async anexarVarios(id: string, novos: ExameArquivo[]): Promise<ExameMp[] | null> {
+        if (novos.length === 0) return this.listaAtualizada();
 
-        const atual = (await this.list()).find((e) => e.id === id);
+        // Lê a lista no momento de gravar (não a da tela, que pode estar velha) e só acrescenta.
+        const atual = await anexosAtuais(id);
         const enviadoEm = new Date().toISOString();
         const arquivos = [
-            ...(atual?.arquivos ?? []),
+            ...atual.arquivos,
             ...novos.map((a) => ({ ...a, origem: "paciente" as const, enviadoEm })),
         ];
         return this.update(id, { arquivos });
     },
 
     /** O paciente só apaga o que ele mesmo enviou; laudo da clínica fica. */
-    async removerAnexo(id: string, path: string): Promise<ExameMp[]> {
-        const atual = (await this.list()).find((e) => e.id === id);
-        const alvo = (atual?.arquivos ?? []).find((a) => a.path === path);
+    async removerAnexo(id: string, path: string): Promise<ExameMp[] | null> {
+        const atual = await anexosAtuais(id);
+        const alvo = atual.arquivos.find((a) => a.path === path);
 
-        const origemAnexo = alvo?.origem ?? atual?.origem ?? "paciente";
+        const origemAnexo = alvo?.origem ?? atual.origem;
         if (origemAnexo === "clinica") {
             throw new Error("Laudo enviado pela clínica só pode ser removido por ela.");
         }
 
-        const arquivos = (atual?.arquivos ?? []).filter((a) => a.path !== path);
+        const arquivos = atual.arquivos.filter((a) => a.path !== path);
         const lista = await this.update(id, { arquivos });
-        await removerArquivo(path);
+        await removerArquivo(path).catch(() => undefined);
         return lista;
     },
 
-    async remove(id: string): Promise<ExameMp[]> {
+    /** Apaga o exame e, depois, os arquivos dele no storage (antes ficavam órfãos). */
+    async remove(id: string): Promise<ExameMp[] | null> {
+        const paths = await anexosAtuais(id)
+            .then((a) => a.arquivos.map((arq) => arq.path))
+            .catch(() => [] as string[]);
+
         const { error } = await supabase.from("mp_exames").delete().eq("id", id);
         if (error) throw new Error(error.message);
-        return this.list();
+
+        await Promise.all(paths.map((p) => removerArquivo(p).catch(() => undefined)));
+        return this.listaAtualizada();
     },
 
     pendentes(list: ExameMp[]): ExameMp[] {

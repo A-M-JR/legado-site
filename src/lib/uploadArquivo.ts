@@ -11,6 +11,7 @@ const TIPOS_ACEITOS = [
     'image/png',
     'image/webp',
     'image/heic',
+    'image/heif', // foto do iPhone em alguns aparelhos
 ]
 
 const TAMANHO_MAXIMO = 10 * 1024 * 1024 // 10 MB
@@ -107,11 +108,18 @@ export async function uploadArquivo({
 }
 
 /** Link temporário para abrir/baixar um arquivo do bucket privado. */
-export async function assinarArquivo(path: string, segundos = 3600): Promise<string | null> {
+export async function assinarArquivo(
+    path: string,
+    segundos = 3600,
+    baixarComNome?: string,
+    bucket: string = MP_BUCKET
+): Promise<string | null> {
     if (!path) return null
+    // Com `download`, o servidor manda o arquivo como anexo: o atributo download do <a> não vale
+    // para outro domínio, e no iPhone (app instalado) o arquivo abria preso na janela do app.
     const { data, error } = await supabase.storage
-        .from(MP_BUCKET)
-        .createSignedUrl(path, segundos)
+        .from(bucket)
+        .createSignedUrl(path, segundos, baixarComNome ? { download: baixarComNome } : undefined)
     if (error) {
         console.warn('createSignedUrl:', error.message)
         return null

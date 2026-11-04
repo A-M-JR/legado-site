@@ -12,7 +12,8 @@ export default function Sucesso() {
 
     useEffect(() => {
         if (!id) return;
-        buscarHomenageado(id).then(setPessoa);
+        // Sem a pessoa a tela continua funcionando (só não mostra foto/nome).
+        buscarHomenageado(id).then(setPessoa).catch(() => undefined);
     }, [id]);
 
     return (

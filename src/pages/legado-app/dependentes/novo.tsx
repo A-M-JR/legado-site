@@ -9,6 +9,9 @@ import LegadoNav, { LEGADO_NAV_ESPACO } from "@/components/legado/LegadoNav";
 import { isValidDateBR } from '../../../utils/formatDateToBR';
 import { mensagemErro } from "@/lib/erros";
 import { useVoltar } from "@/hooks/use-voltar";
+import { toast } from "@/hooks/use-toast";
+import { uploadImagem } from "@/lib/uploadImage";
+import { validateImageType } from "@/lib/validation";
 
 export default function NovoDependentePage() {
     const voltarSeguro = useVoltar();
@@ -21,34 +24,27 @@ export default function NovoDependentePage() {
     const [loading, setLoading] = useState(false);
     const [alerta, setAlerta] = useState<string | null>(null);
 
-    // Upload da imagem para Supabase Storage e retorna a URL pública
-    async function uploadImagem(file: File, dependenteId: string) {
-        const ext = file.name.split(".").pop();
-        const fileName = `dependente_${dependenteId}_${Date.now()}.${ext}`;
-        const { error } = await supabase.storage
-            .from("dependentes")
-            .upload(`perfil/${fileName}`, file, {
-                upsert: false,
-            });
-
-        if (error) {
-            setAlerta("Erro ao enviar imagem: " + mensagemErro(error));
-            return null;
-        }
-        // Pega URL pública
-        const { data } = supabase.storage
-            .from("dependentes")
-            .getPublicUrl(`perfil/${fileName}`);
-        return data?.publicUrl ?? null;
+    // Comprime (foto de celular tem 3–8 MB; HEIC vira JPEG) e envia; devolve a URL pública.
+    async function enviarFoto(file: File, dependenteId: string, onErro: (m: string) => void) {
+        return uploadImagem({
+            file,
+            bucket: "dependentes",
+            folder: "perfil",
+            filename: `dependente_${dependenteId}_${Date.now()}.jpg`,
+            onErro,
+        });
     }
 
     function handleImageChange(e: React.ChangeEvent<HTMLInputElement>) {
         const file = e.target.files?.[0];
         if (file) {
-            if (file.size > 1024 * 1024) {
-                setAlerta("Selecione uma imagem com menos de 1MB.");
+            // Só o formato aqui: o tamanho é reduzido no envio (antes recusava foto de celular acima de 1MB).
+            const erroTipo = validateImageType(file);
+            if (erroTipo) {
+                setAlerta(erroTipo);
                 return;
             }
+            setAlerta(null);
             setImagem(file);
             setImagemPreview(URL.createObjectURL(file));
         }
@@ -90,12 +86,23 @@ export default function NovoDependentePage() {
             setLoading(false);
             return;
         }
-        const { data: titularData } = await supabase
-            .from("titulares")
-            .select("id")
+        // Mesmo critério do menu: familiar usa o titular_id do usuarios_app; titular usa o próprio cadastro.
+        const { data: perfil, error: perfilError } = await supabase
+            .from("usuarios_app")
+            .select("titular_id")
             .eq("auth_id", user.id)
             .maybeSingle();
+        const { data: titularData, error: titularError } = perfilError
+            ? { data: null, error: perfilError }
+            : perfil?.titular_id
+                ? await supabase.from("titulares").select("id").eq("id", perfil.titular_id).maybeSingle()
+                : await supabase.from("titulares").select("id").eq("auth_id", user.id).maybeSingle();
 
+        if (titularError) {
+            setAlerta(mensagemErro(titularError, "Não foi possível carregar seu cadastro. Tente de novo."));
+            setLoading(false);
+            return;
+        }
         if (!titularData) {
             setAlerta("Titular não encontrado.");
             setLoading(false);
@@ -126,13 +133,26 @@ export default function NovoDependentePage() {
         }
 
         // Upload da imagem, se houver
+        // O dependente já foi salvo: se a foto falhar, avisa por toast (o alerta da tela some ao voltar).
         if (imagem) {
-            const imagemUrl = await uploadImagem(imagem, dependenteResult.id);
+            let motivo = "";
+            const imagemUrl = await enviarFoto(imagem, dependenteResult.id, (m) => (motivo = m));
+            let fotoOk = false;
             if (imagemUrl) {
-                await supabase
+                const { data: atualizados, error: updateError } = await supabase
                     .from("dependentes")
                     .update({ imagem_url: imagemUrl })
-                    .eq("id", dependenteResult.id);
+                    .eq("id", dependenteResult.id)
+                    .select("id");
+                fotoOk = !updateError && !!atualizados?.length;
+                if (updateError) motivo = updateError.message;
+            }
+            if (!fotoOk) {
+                toast({
+                    title: "Dependente cadastrado, mas a foto não foi salva",
+                    description: `${motivo ? mensagemErro(motivo) + " " : ""}Você pode colocar a foto depois, em Editar.`,
+                    variant: "destructive",
+                });
             }
         }
 

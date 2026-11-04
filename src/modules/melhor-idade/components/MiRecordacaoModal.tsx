@@ -11,7 +11,7 @@ type Props = {
         nome: string;
         anonimo: boolean;
         file: File | null;
-    }) => Promise<void>;
+    }) => Promise<void | boolean>;
 };
 
 export function MiRecordacaoModal({ open, onOpenChange, person, onSubmit }: Props) {
@@ -25,8 +25,11 @@ export function MiRecordacaoModal({ open, onOpenChange, person, onSubmit }: Prop
     }) {
         setLoading(true);
         try {
-            await onSubmit(data);
-            onOpenChange(false);
+            // false (ou erro) = não salvou: o modal fica aberto e o texto não se perde.
+            const ok = await onSubmit(data);
+            if (ok !== false) onOpenChange(false);
+        } catch {
+            // quem chamou já mostrou o erro
         } finally {
             setLoading(false);
         }

@@ -31,18 +31,33 @@ export default function NotaFalecimentoPage() {
     const [nota, setNota] = useState<NotaFalecimento | null>(null);
     const [carregando, setCarregando] = useState(true);
     const [copiado, setCopiado] = useState(false);
+    // Falha de conexão não é "homenagem não encontrada": mostra aviso com "Tentar de novo".
+    const [semConexao, setSemConexao] = useState(false);
+    const [tentativa, setTentativa] = useState(0);
 
     useEffect(() => {
         if (!id) return;
+        let ignorar = false;
         (async () => {
             setCarregando(true);
+            setSemConexao(false);
             const cleanId = id.trim();
-            const [p, n] = await Promise.all([buscarHomenageado(cleanId), buscarNota(cleanId)]);
-            setPessoa(p);
-            setNota(n);
-            setCarregando(false);
+            try {
+                const [p, n] = await Promise.all([buscarHomenageado(cleanId), buscarNota(cleanId)]);
+                if (ignorar) return;
+                setPessoa(p);
+                setNota(n);
+            } catch (erro) {
+                console.error("Erro ao carregar a homenagem:", erro);
+                if (!ignorar) setSemConexao(true);
+            } finally {
+                if (!ignorar) setCarregando(false);
+            }
         })();
-    }, [id]);
+        return () => {
+            ignorar = true;
+        };
+    }, [id, tentativa]);
 
     useEffect(() => {
         if (pessoa) document.title = `Nota de Falecimento - ${pessoa.nome}`;
@@ -78,6 +93,25 @@ export default function NotaFalecimentoPage() {
         return (
             <div className="min-h-screen flex items-center justify-center" style={{ background: "#f6f1e8", color: COR.folhaEscura }}>
                 <Loader2 className="h-8 w-8 animate-spin" />
+            </div>
+        );
+    }
+
+    if (semConexao) {
+        return (
+            <div className="min-h-screen flex flex-col items-center justify-center gap-3 px-4 text-center font-serif" style={{ background: "#f6f1e8" }}>
+                <p className="text-xl font-bold" style={{ color: COR.titulo }}>Sem conexão</p>
+                <p className="max-w-sm" style={{ color: COR.texto }}>
+                    Não conseguimos abrir a homenagem agora. Confira sua internet e tente de novo.
+                </p>
+                <button
+                    type="button"
+                    onClick={() => setTentativa((t) => t + 1)}
+                    className="mt-2 rounded-xl px-5 py-3 font-sans font-bold text-white active:scale-[0.98]"
+                    style={{ background: COR.titulo }}
+                >
+                    Tentar de novo
+                </button>
             </div>
         );
     }

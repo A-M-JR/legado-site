@@ -48,30 +48,47 @@ export default function EditarNotaFalecimentoPage() {
     const [snapshotSalvo, setSnapshotSalvo] = useState<string | null>(null);
     const salvo = snapshotSalvo !== null && snapshotSalvo === JSON.stringify({ frase, whatsapp, cerimonias });
 
+    // Falha ao carregar: mostra erro e não deixa salvar (senão o modelo padrão sobrescreveria a nota real).
+    const [erroCarregar, setErroCarregar] = useState(false);
+    const [tentativa, setTentativa] = useState(0);
+
     useEffect(() => {
         if (!id) return;
+        let ignorar = false;
         (async () => {
-            const [p, nota] = await Promise.all([buscarHomenageado(id), buscarNota(id)]);
-            setPessoa(p);
-            if (nota) {
-                setJaSalvouAntes(true);
-                setFrase(nota.frase ?? "");
-                setWhatsapp(maskTelefone(nota.whatsapp_flores ?? ""));
-                setCerimonias(nota.cerimonias);
-            } else {
-                setFrase(FRASES_SUGERIDAS[0]);
-                setCerimonias([cerimoniaVazia("Velório"), cerimoniaVazia("Sepultamento")]);
+            setCarregando(true);
+            setErroCarregar(false);
+            try {
+                const [p, nota] = await Promise.all([buscarHomenageado(id), buscarNota(id)]);
+                if (ignorar) return;
+                setPessoa(p);
+                if (nota) {
+                    setJaSalvouAntes(true);
+                    setFrase(nota.frase ?? "");
+                    setWhatsapp(maskTelefone(nota.whatsapp_flores ?? ""));
+                    setCerimonias(nota.cerimonias);
+                } else {
+                    setFrase(FRASES_SUGERIDAS[0]);
+                    setCerimonias([cerimoniaVazia("Velório"), cerimoniaVazia("Sepultamento")]);
+                }
+            } catch (erro) {
+                console.error("Erro ao carregar nota de falecimento:", erro);
+                if (!ignorar) setErroCarregar(true);
+            } finally {
+                if (!ignorar) setCarregando(false);
             }
-            setCarregando(false);
         })();
-    }, [id]);
+        return () => {
+            ignorar = true;
+        };
+    }, [id, tentativa]);
 
     function atualizarCerimonia(index: number, campo: keyof Cerimonia, valor: string) {
         setCerimonias((prev) => prev.map((c, i) => (i === index ? { ...c, [campo]: valor } : c)));
     }
 
     async function salvar(): Promise<boolean> {
-        if (!id) return false;
+        if (!id || erroCarregar) return false;
         // Blocos sem local são descartados (o usuário pode ter deixado um em branco).
         const preenchidas = cerimonias
             .map((c) => ({ ...c, local: c.local.trim(), endereco: c.endereco?.trim() }))
@@ -118,6 +135,24 @@ export default function EditarNotaFalecimentoPage() {
         return (
             <div className="legado-app-wrapper min-h-screen flex items-center justify-center text-tema-primaria">
                 <Loader2 className="h-8 w-8 animate-spin" />
+            </div>
+        );
+    }
+
+    if (erroCarregar) {
+        return (
+            <div className="legado-app-wrapper min-h-screen flex flex-col items-center justify-center gap-4 px-4 text-center">
+                <p className="text-tema-titulo font-semibold">Não foi possível carregar a nota. Confira sua internet.</p>
+                <button
+                    type="button"
+                    onClick={() => setTentativa((t) => t + 1)}
+                    className="rounded-xl bg-tema-primaria px-5 py-3 font-bold text-white active:scale-[0.98]"
+                >
+                    Tentar de novo
+                </button>
+                <button type="button" onClick={() => voltarSeguro()} className="font-semibold text-tema-titulo underline">
+                    Voltar
+                </button>
             </div>
         );
     }

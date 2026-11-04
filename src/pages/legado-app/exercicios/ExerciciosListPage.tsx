@@ -88,7 +88,10 @@ export default function ExerciciosListPage() {
                 let realData: ExercicioRealizado[] = [];
 
                 if (user) {
-                    const hoje = new Date().toISOString().split("T")[0];
+                    // Início do dia no horário do aparelho (o dia em UTC virava "amanhã" depois das 21h).
+                    const inicioHoje = new Date();
+                    inicioHoje.setHours(0, 0, 0, 0);
+                    const hoje = inicioHoje.toISOString();
                     const { data: rData } = await supabase
                         .from("exercicios_realizados")
                         .select("exercicio_id, realizado_em")

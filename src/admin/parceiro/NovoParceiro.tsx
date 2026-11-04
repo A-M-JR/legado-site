@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { maskCNPJ } from "@/lib/masks";
+import { enviarContrato } from "@/lib/arquivoPrivado";
 
 import {
     Dialog,
@@ -109,23 +110,15 @@ export default function NovoParceiro({
                 }
             }
 
-            // Upload do CONTRATO (se quiser usar)
+            // Upload do CONTRATO (opcional). Bucket privado (LGPD): grava o caminho, e a tela
+            // gera URL assinada. O id do parceiro sai daqui para o arquivo já ir na pasta dele.
+            const parceiroId = crypto.randomUUID();
             if (contratoFile) {
-                const ext = contratoFile.name.split(".").pop();
-                const fileName = `contrato-${Date.now()}.${ext}`;
-                const { error: uploadError } = await supabase.storage
-                    .from("parceiros-contratos")
-                    .upload(fileName, contratoFile);
-
-                if (!uploadError) {
-                    const { data } = supabase.storage
-                        .from("parceiros-contratos")
-                        .getPublicUrl(fileName);
-                    contratoUrl = data.publicUrl;
-                }
+                contratoUrl = await enviarContrato(contratoFile, parceiroId);
             }
 
             const { error } = await supabase.from("parceiros").insert({
+                id: parceiroId,
                 nome,
                 tipo,
                 cnpj: cnpj.replace(/\D/g, "") || null,

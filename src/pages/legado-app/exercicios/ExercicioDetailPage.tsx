@@ -105,16 +105,17 @@ export default function ExercicioDetailPage() {
                 const end = new Date();
                 end.setHours(23, 59, 59, 999);
 
+                // limit(1) em vez de maybeSingle: feito 2+ vezes no dia, o maybeSingle dava erro e não marcava.
                 const { data: realData } = await supabase
                     .from("exercicios_realizados")
-                    .select("*")
+                    .select("id")
                     .eq("auth_id", user.id)
                     .eq("exercicio_id", id)
                     .gte("realizado_em", start.toISOString())
                     .lte("realizado_em", end.toISOString())
-                    .maybeSingle();
+                    .limit(1);
 
-                if (realData) setConcluido(true);
+                if (realData?.length) setConcluido(true);
 
                 const { count, error: countErr } = await supabase
                     .from("exercicios_realizados")

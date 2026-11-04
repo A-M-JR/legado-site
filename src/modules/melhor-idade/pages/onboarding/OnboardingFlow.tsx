@@ -38,11 +38,13 @@ export default function OnboardingFlow() {
     }
 
     useEffect(() => {
-        getTitularConta().then((conta) => {
-            if (conta?.nome) setNome(conta.nome);
-            if (conta?.fotoUrl) setFotoUrl(conta.fotoUrl);
-            setCarregandoConta(false);
-        });
+        getTitularConta()
+            .then((conta) => {
+                if (conta?.nome) setNome(conta.nome);
+                if (conta?.fotoUrl) setFotoUrl(conta.fotoUrl);
+            })
+            .catch(() => {}) // sem os dados da conta, a pessoa digita o nome
+            .finally(() => setCarregandoConta(false));
     }, []);
 
     async function finish() {

@@ -1,23 +1,13 @@
 import { supabase } from "@/lib/supabaseClient";
 import type { PessoaRede } from "../types";
-import { applyScope, getMiScope, scopePayload } from "./miScope";
+import { applyScope, getMiScope, scopePayload, tabelaAusente } from "./miScope";
 import { readStorage, writeStorage } from "./storage";
 import { dedupeRede, normalizeRelacao, normalizePessoaRede } from "../lib/redeUtils";
 
 const REDE_KEY = "rede";
 
-function isDbUnavailable(error: { code?: string; message?: string } | null): boolean {
-    if (!error) return false;
-    const msg = error.message?.toLowerCase() ?? "";
-    return (
-        error.code === "PGRST205" ||
-        error.code === "42P01" ||
-        msg.includes("mi_rede") ||
-        msg.includes("mi_perfis") ||
-        msg.includes("does not exist") ||
-        msg.includes("could not find")
-    );
-}
+// Só tabela inexistente usa o aparelho; erro de rede/permissão não pode virar "família vazia".
+const isDbUnavailable = tabelaAusente;
 
 function isUuid(id: string): boolean {
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
@@ -38,7 +28,8 @@ async function loadLegacyRede(): Promise<PessoaRede[]> {
 
     let query = supabase.from("mi_perfis").select("rede");
     query = applyScope(query, scope);
-    const { data } = await query.maybeSingle();
+    const { data, error } = await query.maybeSingle();
+    if (error && !isDbUnavailable(error)) throw new Error(error.message);
 
     const jsonRede = Array.isArray(data?.rede) ? dedupeRede(data.rede as PessoaRede[]) : [];
     if (jsonRede.length) return jsonRede;
@@ -74,9 +65,8 @@ export const redeService = {
             return rede;
         }
 
-        if (error && !isDbUnavailable(error)) {
-            console.warn("mi_rede list:", error.message);
-        }
+        // Antes seguia adiante e podia sincronizar a lista antiga por cima da atual.
+        if (error && !isDbUnavailable(error)) throw new Error(error.message);
 
         const legacy = dedupeRede(await loadLegacyRede());
 

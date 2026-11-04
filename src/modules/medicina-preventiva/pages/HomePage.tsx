@@ -21,6 +21,7 @@ import { campanhasService, type CampanhaPaciente } from "../services/campanhasSe
 import { getNomePaciente } from "../services/mpScope";
 import { fmtDataHora, fmtDiaSemana, fmtHora, rotuloRelativo } from "../lib/datas";
 import type { ConsultaMp, ExameMp, RotinaItem } from "../types";
+import { linkExterno } from "@/lib/abrirLink";
 
 const TIPO_LABEL: Record<ConsultaMp["tipo"], string> = {
     presencial: "Presencial",
@@ -40,10 +41,14 @@ export default function MpHomePage() {
 
     useEffect(() => {
         getNomePaciente().then(setNome);
-        consultasService.list().then(setConsultas);
-        rotinaService.list().then(setRotina);
-        examesService.list().then(setExames);
-        receitasService.list().then((r) => setReceitasAtivas(r.filter((i) => i.ativa).length));
+        // Falha numa das listas não derruba o Início: aquele bloco só fica vazio.
+        consultasService.list().then(setConsultas).catch(() => undefined);
+        rotinaService.list().then(setRotina).catch(() => undefined);
+        examesService.list().then(setExames).catch(() => undefined);
+        receitasService
+            .list()
+            .then((r) => setReceitasAtivas(r.filter((i) => i.ativa).length))
+            .catch(() => undefined);
         campanhasService.listAtivas().then(setCampanhas);
     }, []);
 
@@ -96,7 +101,7 @@ export default function MpHomePage() {
                     variant="accent"
                     className={`p-4 sm:p-5 ${c.link ? "cursor-pointer" : ""}`}
                     onClick={
-                        c.link ? () => window.open(c.link, "_blank", "noopener") : undefined
+                        c.link ? () => window.open(linkExterno(c.link!), "_blank", "noopener") : undefined
                     }
                 >
                     <div className="flex items-start gap-3">

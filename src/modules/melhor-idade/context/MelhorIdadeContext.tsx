@@ -11,6 +11,9 @@ const DEFAULT_PROFILE: MiProfile = {
 interface MelhorIdadeContextValue {
     profile: MiProfile;
     loading: boolean;
+    /** Falhou ao carregar o perfil: o layout mostra "tentar de novo" (nunca o cadastro inicial). */
+    erro: boolean;
+    tentarDeNovo: () => void;
     refreshProfile: () => Promise<void>;
     updateHumor: (humor: HumorTipo) => Promise<void>;
     updateProfile: (data: { nome?: string; fotoUrl?: string; rede?: PessoaRede[] }) => Promise<void>;
@@ -21,15 +24,27 @@ const MelhorIdadeContext = createContext<MelhorIdadeContextValue | null>(null);
 export function MelhorIdadeProvider({ children }: { children: ReactNode }) {
     const [profile, setProfile] = useState<MiProfile>(DEFAULT_PROFILE);
     const [loading, setLoading] = useState(true);
+    const [erro, setErro] = useState(false);
 
     const refreshProfile = useCallback(async () => {
         const data = await profileService.get();
         setProfile(data);
     }, []);
 
-    useEffect(() => {
-        refreshProfile().finally(() => setLoading(false));
+    const carregar = useCallback(() => {
+        setLoading(true);
+        setErro(false);
+        refreshProfile()
+            .catch((e) => {
+                console.error("Perfil Melhor Idade:", e);
+                setErro(true);
+            })
+            .finally(() => setLoading(false));
     }, [refreshProfile]);
+
+    useEffect(() => {
+        carregar();
+    }, [carregar]);
 
     const updateHumor = useCallback(async (humor: HumorTipo) => {
         const updated = await profileService.updateHumor(humor);
@@ -45,8 +60,8 @@ export function MelhorIdadeProvider({ children }: { children: ReactNode }) {
     );
 
     const value = useMemo(
-        () => ({ profile, loading, refreshProfile, updateHumor, updateProfile }),
-        [profile, loading, refreshProfile, updateHumor, updateProfile]
+        () => ({ profile, loading, erro, tentarDeNovo: carregar, refreshProfile, updateHumor, updateProfile }),
+        [profile, loading, erro, carregar, refreshProfile, updateHumor, updateProfile]
     );
 
     return (

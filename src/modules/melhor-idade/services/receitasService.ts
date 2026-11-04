@@ -1,6 +1,6 @@
 import { supabase } from "@/lib/supabaseClient";
 import type { ConsultaMedica, ReceitaMedica } from "../types";
-import { applyScope, getMiScope, scopePayload } from "./miScope";
+import { applyScope, getMiScope, NAO_EXCLUIU, NAO_SALVOU, SEM_SESSAO, scopePayload } from "./miScope";
 import { notificacoesService } from "./notificacoesService";
 import { formatarDiaConsulta } from "../lib/consultaDates";
 
@@ -49,18 +49,13 @@ function mapConsulta(row: Record<string, unknown>): ConsultaMedica {
     };
 }
 
+/** "2026-03-05" -> "05/03/2026". Lê as partes do texto: new Date("YYYY-MM-DD") é meia-noite UTC
+ * e no Brasil mostrava o dia anterior. */
 export function fmtDataBR(d: string): string {
     if (!d) return "";
     if (d.includes("/")) return d;
-    try {
-        return new Intl.DateTimeFormat("pt-BR", {
-            day: "2-digit",
-            month: "2-digit",
-            year: "numeric",
-        }).format(new Date(d));
-    } catch {
-        return d;
-    }
+    const m = d.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : d;
 }
 
 export const receitasService = {
@@ -72,8 +67,8 @@ export const receitasService = {
         query = applyScope(query, scope);
 
         const { data, error } = await query;
-        if (error || !data) return [];
-        return data.map(mapReceita);
+        if (error) throw new Error(error.message);
+        return (data ?? []).map(mapReceita);
     },
 
     async listConsultas(): Promise<ConsultaMedica[]> {
@@ -84,13 +79,22 @@ export const receitasService = {
         query = applyScope(query, scope);
 
         const { data, error } = await query;
-        if (error || !data) return [];
-        return data.map(mapConsulta);
+        if (error) throw new Error(error.message);
+        return (data ?? []).map(mapConsulta);
     },
 
-    async addReceita(data: Omit<ReceitaMedica, "id">): Promise<ReceitaMedica[]> {
+    /** Listas depois de gravar; null = gravou, mas recarregar falhou (não é erro de salvar). */
+    async receitasAtualizadas(): Promise<ReceitaMedica[] | null> {
+        return this.listReceitas().catch(() => null);
+    },
+
+    async consultasAtualizadas(): Promise<ConsultaMedica[] | null> {
+        return this.listConsultas().catch(() => null);
+    },
+
+    async addReceita(data: Omit<ReceitaMedica, "id">): Promise<ReceitaMedica[] | null> {
         const scope = await getMiScope();
-        if (!scope) return [];
+        if (!scope) throw new Error(SEM_SESSAO);
 
         const basePayload = {
             ...scopePayload(scope),
@@ -118,15 +122,15 @@ export const receitasService = {
         }
         if (error) throw new Error(error.message);
 
-        return this.listReceitas();
+        return this.receitasAtualizadas();
     },
 
     async updateReceita(
         id: string,
         data: Partial<Omit<ReceitaMedica, "id">>
-    ): Promise<ReceitaMedica[]> {
+    ): Promise<ReceitaMedica[] | null> {
         const scope = await getMiScope();
-        if (!scope) return [];
+        if (!scope) throw new Error(SEM_SESSAO);
 
         const payload: Record<string, unknown> = {};
         if (data.medicamento !== undefined) payload.medicamento = data.medicamento;
@@ -141,7 +145,7 @@ export const receitasService = {
         if (data.ativa !== undefined) payload.ativa = data.ativa;
         if (data.observacoes !== undefined) payload.observacoes = data.observacoes;
 
-        let { error } = await supabase.from("mi_receitas").update(payload).eq("id", id);
+        let { data: linhas, error } = await supabase.from("mi_receitas").update(payload).eq("id", id).select("id");
 
         if (error && isMissingExtraColumn(error)) {
             const extra = hadExtraCols(payload);
@@ -151,7 +155,7 @@ export const receitasService = {
                     "Rode no Supabase: supabase/migrations/004_mi_receitas_campos.sql (observações e inativar)."
                 );
             }
-            ({ error } = await supabase.from("mi_receitas").update(stripped).eq("id", id));
+            ({ data: linhas, error } = await supabase.from("mi_receitas").update(stripped).eq("id", id).select("id"));
             if (!error && extra) {
                 throw new Error(
                     "Rode no Supabase: supabase/migrations/004_mi_receitas_campos.sql (observações e inativar)."
@@ -160,17 +164,19 @@ export const receitasService = {
         }
 
         if (error) throw new Error(error.message);
+        // Barrado pela permissão do banco: não dá erro, só não muda nenhuma linha.
+        if (!linhas?.length) throw new Error(NAO_SALVOU);
 
-        return this.listReceitas();
+        return this.receitasAtualizadas();
     },
 
-    async setAtiva(id: string, ativa: boolean): Promise<ReceitaMedica[]> {
+    async setAtiva(id: string, ativa: boolean): Promise<ReceitaMedica[] | null> {
         return this.updateReceita(id, { ativa });
     },
 
-    async addConsulta(data: Omit<ConsultaMedica, "id">): Promise<ConsultaMedica[]> {
+    async addConsulta(data: Omit<ConsultaMedica, "id">): Promise<ConsultaMedica[] | null> {
         const scope = await getMiScope();
-        if (!scope) return [];
+        if (!scope) throw new Error(SEM_SESSAO);
 
         const { error } = await supabase.from("mi_consultas").insert({
             ...scopePayload(scope),
@@ -189,15 +195,15 @@ export const receitasService = {
             link: "/melhor-idade/meu-cuidado",
         });
 
-        return this.listConsultas();
+        return this.consultasAtualizadas();
     },
 
     async updateConsulta(
         id: string,
         data: Partial<Omit<ConsultaMedica, "id">>
-    ): Promise<ConsultaMedica[]> {
+    ): Promise<ConsultaMedica[] | null> {
         const scope = await getMiScope();
-        if (!scope) return [];
+        if (!scope) throw new Error(SEM_SESSAO);
 
         const payload: Record<string, unknown> = {};
         if (data.data !== undefined) payload.data = data.data;
@@ -205,19 +211,21 @@ export const receitasService = {
         if (data.local !== undefined) payload.local = data.local ?? null;
         if (data.tipo !== undefined) payload.tipo = data.tipo ?? null;
 
-        const { error } = await supabase.from("mi_consultas").update(payload).eq("id", id);
+        const { data: linhas, error } = await supabase.from("mi_consultas").update(payload).eq("id", id).select("id");
         if (error) throw new Error(error.message);
+        if (!linhas?.length) throw new Error(NAO_SALVOU);
 
-        return this.listConsultas();
+        return this.consultasAtualizadas();
     },
 
-    async deleteConsulta(id: string): Promise<ConsultaMedica[]> {
+    async deleteConsulta(id: string): Promise<ConsultaMedica[] | null> {
         const scope = await getMiScope();
-        if (!scope) return [];
+        if (!scope) throw new Error(SEM_SESSAO);
 
-        const { error } = await supabase.from("mi_consultas").delete().eq("id", id);
+        const { data: linhas, error } = await supabase.from("mi_consultas").delete().eq("id", id).select("id");
         if (error) throw new Error(error.message);
+        if (!linhas?.length) throw new Error(NAO_EXCLUIU);
 
-        return this.listConsultas();
+        return this.consultasAtualizadas();
     },
 };

@@ -24,7 +24,7 @@ import { isMiFotoUrl } from "../lib/storage";
 
 import type { HistoriaEntrada } from "../types";
 
-import { isVideoMediaUrl } from "@/lib/validation";
+import { isVideoMediaUrl, validateImageType, validateMediaFile } from "@/lib/validation";
 
 import { confirmDialog } from "@/components/ui/confirm-dialog";
 
@@ -77,6 +77,8 @@ export default function HistoriasPage() {
     const [mediaPreview, setMediaPreview] = useState<string | null>(null);
 
     const [salvando, setSalvando] = useState(false);
+    const [carregando, setCarregando] = useState(true);
+    const [erroLista, setErroLista] = useState(false);
 
     const [mediaTelaCheia, setMediaTelaCheia] = useState<{
 
@@ -90,15 +92,31 @@ export default function HistoriasPage() {
 
 
 
+    function carregar() {
+        setCarregando(true);
+        setErroLista(false);
+        historiasService
+            .list()
+            .then(setItems)
+            .catch(() => setErroLista(true))
+            .finally(() => setCarregando(false));
+    }
+
+    /** null = gravou, mas recarregar falhou: tenta recarregar. */
+    function aplicarLista(lista: HistoriaEntrada[] | null) {
+        if (lista) setItems(lista);
+        else carregar();
+    }
+
     useEffect(() => {
 
-        historiasService.list().then(setItems);
+        carregar();
 
     }, []);
 
 
 
-    const empty = useMemo(() => items.length === 0, [items]);
+    const empty = useMemo(() => items.length === 0 && !carregando && !erroLista, [items, carregando, erroLista]);
 
 
 
@@ -170,6 +188,13 @@ export default function HistoriasPage() {
 
         if (!file) return;
 
+        // Vídeo: até 15 MB e formato aceito. Foto é reduzida no envio (só o formato importa).
+        const erro = file.type.startsWith("video/") ? validateMediaFile(file) : validateImageType(file);
+        if (erro) {
+            toast({ title: "Não dá para usar este arquivo", description: erro, variant: "destructive" });
+            return;
+        }
+
         if (mediaPreview?.startsWith("blob:")) URL.revokeObjectURL(mediaPreview);
 
         setMediaFile(file);
@@ -206,7 +231,7 @@ export default function HistoriasPage() {
 
             if (editando) {
 
-                setItems(
+                aplicarLista(
 
                     await historiasService.update(
 
@@ -232,7 +257,7 @@ export default function HistoriasPage() {
 
             } else {
 
-                setItems(await historiasService.add(payload, mediaFile));
+                aplicarLista(await historiasService.add(payload, mediaFile));
 
                 toast({ title: "História publicada" });
 
@@ -240,9 +265,13 @@ export default function HistoriasPage() {
 
             fecharModal();
 
-        } catch {
+        } catch (err) {
 
-            toast({ title: "Erro ao salvar", variant: "destructive" });
+            toast({
+                title: "Erro ao salvar",
+                description: err instanceof Error ? err.message : "Tente novamente.",
+                variant: "destructive",
+            });
 
         } finally {
 
@@ -262,7 +291,16 @@ export default function HistoriasPage() {
         });
         if (!ok) return;
 
-        setItems(await historiasService.remove(id));
+        try {
+            aplicarLista(await historiasService.remove(id));
+            toast({ title: "História excluída" });
+        } catch (err) {
+            toast({
+                title: "Não foi possível excluir",
+                description: err instanceof Error ? err.message : "Tente novamente.",
+                variant: "destructive",
+            });
+        }
 
     }
 
@@ -307,6 +345,23 @@ export default function HistoriasPage() {
             </Button>
 
 
+
+            {carregando && items.length === 0 && (
+                <div className="py-10 flex justify-center">
+                    <Loader2 className="h-6 w-6 animate-spin text-[#9db4aa]" />
+                </div>
+            )}
+
+            {erroLista && !carregando && (
+                <div className="text-center bg-white border border-[#e6f2ee] rounded-2xl p-6 space-y-3">
+                    <p className="text-sm text-[#6b8c7d]">
+                        Não foi possível carregar suas histórias. Confira a internet.
+                    </p>
+                    <Button variant="outline" size="sm" onClick={carregar}>
+                        Tentar de novo
+                    </Button>
+                </div>
+            )}
 
             {empty ? (
 

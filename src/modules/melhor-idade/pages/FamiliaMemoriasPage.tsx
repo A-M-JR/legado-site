@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useNavigate, useParams } from "react-router-dom";
 
-import { ChevronLeft, PlusCircle, QrCode, Trash2, User } from "lucide-react";
+import { ChevronLeft, Loader2, PlusCircle, QrCode, Trash2, User } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
@@ -45,6 +45,8 @@ export default function FamiliaMemoriasPage() {
     const { profile } = useMelhorIdade();
 
     const [memorias, setMemorias] = useState<FamiliaMemoria[]>([]);
+    const [carregando, setCarregando] = useState(true);
+    const [erroLista, setErroLista] = useState(false);
 
     const [titularId, setTitularId] = useState<string | null>(null);
 
@@ -66,17 +68,30 @@ export default function FamiliaMemoriasPage() {
 
     useEffect(() => {
 
-        getContaDados().then((d) => setTitularId(d?.titularId ?? null));
+        getContaDados()
+            .then((d) => setTitularId(d?.titularId ?? null))
+            .catch(() => setTitularId(null));
 
     }, []);
 
 
 
+    const carregar = useCallback(() => {
+        if (!pessoaId) return;
+        setCarregando(true);
+        setErroLista(false);
+        familiaMemoriasService
+            .list(pessoaId)
+            .then(setMemorias)
+            .catch(() => setErroLista(true))
+            .finally(() => setCarregando(false));
+    }, [pessoaId]);
+
     useEffect(() => {
 
-        if (pessoaId) familiaMemoriasService.list(pessoaId).then(setMemorias);
+        carregar();
 
-    }, [pessoaId]);
+    }, [carregar]);
 
 
 
@@ -120,17 +135,15 @@ export default function FamiliaMemoriasPage() {
 
         file: File | null;
 
-    }) {
+    }): Promise<boolean> {
 
-        if (!pessoaId) return;
+        if (!pessoaId) return false;
 
 
 
         try {
 
-            setMemorias(
-
-                await familiaMemoriasService.add(
+            const lista = await familiaMemoriasService.add(
 
                     {
 
@@ -146,15 +159,25 @@ export default function FamiliaMemoriasPage() {
 
                     data.file
 
-                )
+                );
 
-            );
+            if (lista) setMemorias(lista);
+            else carregar();
 
             toast({ title: "Recordação enviada 💙" });
 
-        } catch {
+            return true;
 
-            toast({ title: "Erro ao enviar recordação", variant: "destructive" });
+        } catch (err) {
+
+            // Devolve false: o formulário fica aberto com o texto (antes fechava e perdia tudo).
+            toast({
+                title: "Erro ao enviar recordação",
+                description: err instanceof Error ? err.message : "Tente novamente.",
+                variant: "destructive",
+            });
+
+            return false;
 
         }
 
@@ -170,7 +193,18 @@ export default function FamiliaMemoriasPage() {
         });
         if (!ok) return;
 
-        setMemorias(await familiaMemoriasService.remove(memoriaId, pessoaId));
+        try {
+            const lista = await familiaMemoriasService.remove(memoriaId, pessoaId);
+            if (lista) setMemorias(lista);
+            else carregar();
+            toast({ title: "Recordação excluída" });
+        } catch (err) {
+            toast({
+                title: "Não foi possível excluir",
+                description: err instanceof Error ? err.message : "Tente novamente.",
+                variant: "destructive",
+            });
+        }
 
     }
 
@@ -286,7 +320,24 @@ export default function FamiliaMemoriasPage() {
 
             <div className="space-y-3">
 
-                {memorias.length === 0 ? (
+                {carregando && memorias.length === 0 ? (
+
+                    <div className="py-12 flex justify-center">
+                        <Loader2 className="h-6 w-6 animate-spin text-[#9db4aa]" />
+                    </div>
+
+                ) : erroLista ? (
+
+                    <div className="text-center py-10 rounded-2xl border border-[#e6efe9] bg-white space-y-3">
+                        <p className="text-sm text-[#6b8c7d]">
+                            Não foi possível carregar as recordações. Confira a internet.
+                        </p>
+                        <Button variant="outline" size="sm" onClick={carregar}>
+                            Tentar de novo
+                        </Button>
+                    </div>
+
+                ) : memorias.length === 0 ? (
 
                     <div className="text-center py-12 rounded-2xl border-2 border-dashed border-[#d1e5dc] bg-white/60">
 

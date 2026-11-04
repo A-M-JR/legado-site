@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useNavigate } from "react-router-dom";
 
@@ -21,6 +21,10 @@ import {
     ClipboardList,
 
 } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+
+import { toast } from "@/hooks/use-toast";
 
 import { MoodSelector } from "../components/MoodSelector";
 
@@ -82,23 +86,72 @@ export default function HomePage() {
 
     const [receitasAtivas, setReceitasAtivas] = useState(0);
 
+    const [carregando, setCarregando] = useState(true);
+
+    const [erroCarregar, setErroCarregar] = useState(false);
+
+
+
+    // Cada parte falha sozinha: um erro não apaga o resto da tela inicial.
+    const carregar = useCallback(() => {
+
+        setCarregando(true);
+
+        setErroCarregar(false);
+
+        const falhou = () => setErroCarregar(true);
+
+        refreshProfile().catch(() => {});
+
+        Promise.all([
+
+            agendaService.list().then(setTarefas).catch(falhou),
+
+            receitasService.listConsultas().then(setConsultas).catch(falhou),
+
+            receitasService
+
+                .listReceitas()
+
+                .then((r) => setReceitasAtivas(r.filter((item) => item.ativa !== false).length))
+
+                .catch(falhou),
+
+        ]).finally(() => setCarregando(false));
+
+    }, [refreshProfile]);
+
 
 
     useEffect(() => {
 
-        refreshProfile();
+        carregar();
 
-        agendaService.list().then(setTarefas);
+    }, [carregar]);
 
-        receitasService.listConsultas().then(setConsultas);
 
-        receitasService.listReceitas().then((r) => {
 
-            setReceitasAtivas(r.filter((item) => item.ativa !== false).length);
+    async function mudarHumor(h: Parameters<typeof updateHumor>[0]) {
 
-        });
+        try {
 
-    }, [refreshProfile]);
+            await updateHumor(h);
+
+        } catch (err) {
+
+            toast({
+
+                title: "Não foi possível salvar como você está",
+
+                description: err instanceof Error ? err.message : "Tente novamente.",
+
+                variant: "destructive",
+
+            });
+
+        }
+
+    }
 
 
 
@@ -269,9 +322,29 @@ export default function HomePage() {
 
                 </div>
 
-                <MoodSelector value={profile.humorAtual} onChange={updateHumor} size="sm" />
+                <MoodSelector value={profile.humorAtual} onChange={mudarHumor} size="sm" />
 
             </MiCard>
+
+            {erroCarregar && !carregando && (
+
+                <MiCard variant="soft" className="p-4 text-center space-y-3">
+
+                    <p className="text-sm text-[#6b8c7d]">
+
+                        Parte das informações não carregou. Confira a internet.
+
+                    </p>
+
+                    <Button variant="outline" size="sm" onClick={carregar}>
+
+                        Tentar de novo
+
+                    </Button>
+
+                </MiCard>
+
+            )}
 
 
 

@@ -46,13 +46,18 @@ export const consultasService = {
         query = applyScope(query, scope);
 
         const { data, error } = await query;
-        if (error || !data) return [];
-        return data.map(mapConsulta);
+        if (error) throw new Error(error.message);
+        return (data ?? []).map(mapConsulta);
     },
 
-    async add(input: ConsultaPacienteInput): Promise<ConsultaMp[]> {
+    /** Lista depois de gravar; null = gravou, mas recarregar falhou (não é erro de salvar). */
+    async listaAtualizada(): Promise<ConsultaMp[] | null> {
+        return this.list().catch(() => null);
+    },
+
+    async add(input: ConsultaPacienteInput): Promise<ConsultaMp[] | null> {
         const scope = await getMpScope();
-        if (!scope) return [];
+        if (!scope) throw new Error("Sessão expirada. Saia e entre de novo na sua conta.");
 
         const { error } = await supabase.from("mp_consultas").insert({
             ...scopePayload(scope),
@@ -69,10 +74,11 @@ export const consultasService = {
         });
         if (error) throw new Error(error.message);
 
-        return this.list();
+        return this.listaAtualizada();
     },
 
-    async update(id: string, input: Partial<ConsultaPacienteInput>): Promise<ConsultaMp[]> {
+    /** Só consultas marcadas pelo paciente (as da clínica, só a clínica altera). */
+    async update(id: string, input: Partial<ConsultaPacienteInput>): Promise<ConsultaMp[] | null> {
         const payload: Record<string, unknown> = {};
         if (input.dataHora !== undefined) payload.data_hora = input.dataHora;
         if (input.profissional !== undefined) payload.profissional = input.profissional;
@@ -82,16 +88,29 @@ export const consultasService = {
         if (input.observacoes !== undefined) payload.observacoes = input.observacoes;
         if (input.status !== undefined) payload.status = input.status;
 
-        const { error } = await supabase.from("mp_consultas").update(payload).eq("id", id);
+        const { data, error } = await supabase
+            .from("mp_consultas")
+            .update(payload)
+            .eq("id", id)
+            .eq("origem", "paciente")
+            .select("id");
         if (error) throw new Error(error.message);
+        // Barrado pela permissão do banco não dá erro, só não muda nada: avisa em vez de "atualizada".
+        if (!data?.length) throw new Error("Esta consulta não pode ser alterada por aqui.");
 
-        return this.list();
+        return this.listaAtualizada();
     },
 
-    async remove(id: string): Promise<ConsultaMp[]> {
-        const { error } = await supabase.from("mp_consultas").delete().eq("id", id);
+    async remove(id: string): Promise<ConsultaMp[] | null> {
+        const { data, error } = await supabase
+            .from("mp_consultas")
+            .delete()
+            .eq("id", id)
+            .eq("origem", "paciente")
+            .select("id");
         if (error) throw new Error(error.message);
-        return this.list();
+        if (!data?.length) throw new Error("Esta consulta não pode ser removida por aqui.");
+        return this.listaAtualizada();
     },
 
     proxima(list: ConsultaMp[]): ConsultaMp | null {

@@ -1,6 +1,14 @@
 import { supabase } from "@/lib/supabaseClient";
 import type { RegistroSaude } from "../types";
-import { applyScope, getMiScope, scopePayload } from "./miScope";
+import { hojeSP } from "@/modules/medicina-preventiva/lib/datas";
+import { applyScope, getMiScope, SEM_SESSAO, scopePayload } from "./miScope";
+
+/** Dia (Brasília) de um registro. Antes usava o dia UTC: registro das 21h caía no dia seguinte. */
+export function diaDoRegistro(timeLabel: string): string {
+    const d = new Date(timeLabel);
+    if (Number.isNaN(d.getTime())) return timeLabel.slice(0, 10);
+    return hojeSP(d);
+}
 
 function mapRow(row: Record<string, unknown>): RegistroSaude {
     return {
@@ -25,17 +33,17 @@ export const saudeService = {
         query = applyScope(query, scope);
 
         const { data, error } = await query;
-        if (error || !data) return [];
-        return data.map(mapRow);
+        if (error) throw new Error(error.message);
+        return (data ?? []).map(mapRow);
     },
 
     async add(
         data: Omit<RegistroSaude, "id" | "timeLabel"> & { timeLabel?: string }
-    ): Promise<RegistroSaude[]> {
+    ): Promise<RegistroSaude[] | null> {
         const scope = await getMiScope();
-        if (!scope) return [];
+        if (!scope) throw new Error(SEM_SESSAO);
 
-        await supabase.from("mi_registros_saude").insert({
+        const { error } = await supabase.from("mi_registros_saude").insert({
             ...scopePayload(scope),
             tipo: data.tipo,
             value: data.value,
@@ -43,8 +51,10 @@ export const saudeService = {
             time_label: data.timeLabel || new Date().toISOString(),
             note: data.note,
         });
+        if (error) throw new Error(error.message);
 
-        return this.list();
+        // null = gravou, mas recarregar falhou (não é erro de salvar).
+        return this.list().catch(() => null);
     },
 
     ultimoPorTipo(list: RegistroSaude[], tipo: string): RegistroSaude | undefined {
@@ -53,7 +63,7 @@ export const saudeService = {
 
     groupByDate(list: RegistroSaude[]): Record<string, RegistroSaude[]> {
         const grouped = list.reduce<Record<string, RegistroSaude[]>>((acc, item) => {
-            const date = item.timeLabel.slice(0, 10);
+            const date = diaDoRegistro(item.timeLabel);
             acc[date] = acc[date] || [];
             acc[date].push(item);
             return acc;

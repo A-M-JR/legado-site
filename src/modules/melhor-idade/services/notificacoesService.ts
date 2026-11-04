@@ -1,6 +1,19 @@
 import { supabase } from "@/lib/supabaseClient";
 import type { Notificacao, NotificacaoTipo } from "../types";
-import { applyScope, getMiScope, scopePayload } from "./miScope";
+import { fmtHora, hojeSP } from "@/modules/medicina-preventiva/lib/datas";
+import { applyScope, getMiScope, NAO_SALVOU, scopePayload } from "./miScope";
+
+/** "Hoje — 14:30", "Ontem — 09:10" ou "03/11 — 18:00", no horário de Brasília. */
+export function rotuloNotificacao(iso: string): string {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const dia = hojeSP(d);
+    const hora = fmtHora(iso);
+    if (dia === hojeSP()) return `Hoje — ${hora}`;
+    if (dia === hojeSP(new Date(Date.now() - 86_400_000))) return `Ontem — ${hora}`;
+    const [, m, dd] = dia.split("-");
+    return `${dd}/${m} — ${hora}`;
+}
 
 function horaLabelAgora(): string {
     const agora = new Date();
@@ -14,6 +27,7 @@ function mapRow(row: Record<string, unknown>): Notificacao {
         titulo: String(row.titulo),
         descricao: String(row.descricao ?? ""),
         horaLabel: String(row.hora_label ?? ""),
+        criadoEm: row.created_at ? String(row.created_at) : undefined,
         tipo: row.tipo as Notificacao["tipo"],
         lida: Boolean(row.lida),
         link: row.link ? String(row.link) : undefined,
@@ -32,8 +46,8 @@ export const notificacoesService = {
         query = applyScope(query, scope);
 
         const { data, error } = await query;
-        if (error || !data) return [];
-        return data.map(mapRow);
+        if (error) throw new Error(error.message);
+        return (data ?? []).map(mapRow);
     },
 
     async create(input: {
@@ -65,7 +79,13 @@ export const notificacoesService = {
     },
 
     async marcarLida(id: string): Promise<Notificacao[]> {
-        await supabase.from("mi_notificacoes").update({ lida: true }).eq("id", id);
+        const { data, error } = await supabase
+            .from("mi_notificacoes")
+            .update({ lida: true })
+            .eq("id", id)
+            .select("id");
+        if (error) throw new Error(error.message);
+        if (!data?.length) throw new Error(NAO_SALVOU);
         return this.list();
     },
 
@@ -75,11 +95,13 @@ export const notificacoesService = {
 
         let query = supabase.from("mi_notificacoes").select("id");
         query = applyScope(query, scope);
-        const { data } = await query;
+        const { data, error: erroLista } = await query;
+        if (erroLista) throw new Error(erroLista.message);
 
         if (data?.length) {
             const ids = data.map((r) => r.id);
-            await supabase.from("mi_notificacoes").update({ lida: true }).in("id", ids);
+            const { error } = await supabase.from("mi_notificacoes").update({ lida: true }).in("id", ids);
+            if (error) throw new Error(error.message);
         }
 
         return this.list();

@@ -4,6 +4,7 @@ import { supabase } from "../../lib/supabaseClient";
 import logo from "@/assets/logo-ilc.png";
 import { Mail, Lock, ArrowRight } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { mensagemErro } from "@/lib/erros";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -37,7 +38,7 @@ export default function LoginPage() {
       toast({
         variant: "destructive",
         title: "Erro ao fazer login",
-        description: authError.message,
+        description: mensagemErro(authError, "Não foi possível entrar. Tente novamente."),
       });
       setLoading(false);
       return;
@@ -141,7 +142,7 @@ export default function LoginPage() {
       toast({
         variant: "destructive",
         title: "Erro ao enviar e-mail",
-        description: error.message,
+        description: mensagemErro(error, "Não foi possível enviar o e-mail. Tente novamente."),
       });
     } else {
       toast({

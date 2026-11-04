@@ -79,6 +79,15 @@ export function MpConsentimentoGate({ onAceito }: { onAceito: () => void }) {
                             "Aceitar e continuar"
                         )}
                     </Button>
+
+                    {/* A tela cobre tudo: sem isto não havia como sair dela sem aceitar. */}
+                    <button
+                        type="button"
+                        onClick={() => window.location.assign("/legado-app/selecao-modulos")}
+                        className="w-full text-sm font-semibold text-[#6b8c7d] py-2"
+                    >
+                        Agora não
+                    </button>
                 </div>
             </main>
         </div>

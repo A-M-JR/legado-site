@@ -1,7 +1,7 @@
 import { supabase } from "@/lib/supabaseClient";
 import type { RotinaItem, RotinaPeriodo } from "../types";
 import { applyScope, getMpScope, scopePayload } from "./mpScope";
-import { periodoDaHora } from "../lib/datas";
+import { hojeSP, periodoDaHora } from "../lib/datas";
 
 function mapRow(row: Record<string, unknown>): RotinaItem {
     return {
@@ -15,9 +15,21 @@ function mapRow(row: Record<string, unknown>): RotinaItem {
         valorAlvo: String(row.valor_alvo ?? ""),
         unidadeMedida: String(row.unidade_medida ?? ""),
         responsavel: row.responsavel ? String(row.responsavel) : undefined,
-        feito: Boolean(row.feito),
+        feito: feitoHoje(row),
     };
 }
+
+/**
+ * "Feito" vale só para o dia (migration 030, coluna feito_em). Sem a coluna no banco
+ * (migration ainda não rodou), mantém o comportamento antigo.
+ */
+function feitoHoje(row: Record<string, unknown>): boolean {
+    if (!row.feito) return false;
+    if (!("feito_em" in row)) return true;
+    return String(row.feito_em ?? "").slice(0, 10) === hojeSP();
+}
+
+let colunaFeitoEm: boolean | null = null; // null = ainda não sabemos se a migration 030 rodou
 
 export const rotinaService = {
     async list(): Promise<RotinaItem[]> {
@@ -28,13 +40,19 @@ export const rotinaService = {
         query = applyScope(query, scope);
 
         const { data, error } = await query;
-        if (error || !data) return [];
-        return data.map(mapRow);
+        if (error) throw new Error(error.message);
+        if (data?.length) colunaFeitoEm = "feito_em" in data[0];
+        return (data ?? []).map(mapRow);
     },
 
-    async add(item: Omit<RotinaItem, "id" | "feito">): Promise<RotinaItem[]> {
+    /** Lista depois de gravar; null = gravou, mas recarregar falhou (não é erro de salvar). */
+    async listaAtualizada(): Promise<RotinaItem[] | null> {
+        return this.list().catch(() => null);
+    },
+
+    async add(item: Omit<RotinaItem, "id" | "feito">): Promise<RotinaItem[] | null> {
         const scope = await getMpScope();
-        if (!scope) return [];
+        if (!scope) throw new Error("Sessão expirada. Saia e entre de novo na sua conta.");
 
         const { error } = await supabase.from("mp_rotina").insert({
             ...scopePayload(scope),
@@ -50,10 +68,10 @@ export const rotinaService = {
         });
         if (error) throw new Error(error.message);
 
-        return this.list();
+        return this.listaAtualizada();
     },
 
-    async update(id: string, item: Partial<Omit<RotinaItem, "id">>): Promise<RotinaItem[]> {
+    async update(id: string, item: Partial<Omit<RotinaItem, "id">>): Promise<RotinaItem[] | null> {
         const payload: Record<string, unknown> = {};
         if (item.hora !== undefined) payload.hora = item.hora;
         if (item.titulo !== undefined) payload.titulo = item.titulo;
@@ -68,19 +86,31 @@ export const rotinaService = {
         const { error } = await supabase.from("mp_rotina").update(payload).eq("id", id);
         if (error) throw new Error(error.message);
 
-        return this.list();
+        return this.listaAtualizada();
     },
 
-    async toggleFeito(id: string): Promise<RotinaItem[]> {
-        const atual = (await this.list()).find((r) => r.id === id);
-        if (!atual) return this.list();
-        return this.update(id, { feito: !atual.feito });
+    /**
+     * Marca/desmarca com o valor que está na tela (antes relia a lista e invertia: dois toques rápidos
+     * no 3G podiam terminar no estado errado). Marcar grava o dia, para valer só hoje.
+     */
+    async definirFeito(id: string, feito: boolean): Promise<RotinaItem[] | null> {
+        const payload: Record<string, unknown> = { feito };
+        if (colunaFeitoEm !== false) payload.feito_em = feito ? hojeSP() : null;
+
+        let { error } = await supabase.from("mp_rotina").update(payload).eq("id", id);
+        if (error && "feito_em" in payload && /feito_em/i.test(error.message)) {
+            // Migration 030 ainda não rodou: grava só o feito.
+            colunaFeitoEm = false;
+            ({ error } = await supabase.from("mp_rotina").update({ feito }).eq("id", id));
+        }
+        if (error) throw new Error(error.message);
+        return this.listaAtualizada();
     },
 
-    async remove(id: string): Promise<RotinaItem[]> {
+    async remove(id: string): Promise<RotinaItem[] | null> {
         const { error } = await supabase.from("mp_rotina").delete().eq("id", id);
         if (error) throw new Error(error.message);
-        return this.list();
+        return this.listaAtualizada();
     },
 
     groupByPeriodo(list: RotinaItem[]): Record<RotinaPeriodo, RotinaItem[]> {
