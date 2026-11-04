@@ -67,6 +67,7 @@ const PENDING = [
     "034_storage_imagens_so_logado.sql",
     "035_recordacoes_limite_com_nome.sql",
     "036_receitas_contratos_privados.sql",
+    "037_fechar_parceiros_contratos.sql",
 ];
 
 async function ensureTracking(client) {
