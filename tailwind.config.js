@@ -13,10 +13,12 @@ export default {
 					gold: 'rgba(112, 169, 127, 1)',
 					black: '#000000',
 					white: '#FFFFFF',
-					// 🎨 Cores dinâmicas vindas do banco de dados
-					primary: 'var(--primary-color, #5ba58c)',
-					'primary-light': 'var(--primary-color-light, #e3f1eb)',
-					'primary-dark': 'var(--primary-color-dark, #4a8a74)',
+					// 🎨 Cores dinâmicas vindas do banco de dados (ThemeProvider).
+					// Em canais RGB para aceitar transparência (ex.: from-legado-primary/5); com var(--hex)
+					// o Tailwind descartava essas classes em silêncio.
+					primary: 'rgb(var(--primary-color-rgb, 91 165 140) / <alpha-value>)',
+					'primary-light': 'rgb(var(--primary-color-light-rgb, 227 241 235) / <alpha-value>)',
+					'primary-dark': 'rgb(var(--primary-color-dark-rgb, 74 138 116) / <alpha-value>)',
 				},
 				// 🎨 Tema do app Legado (clássico/memorial) — ver src/styles/legado-tema.css
 				tema: {

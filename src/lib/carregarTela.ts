@@ -57,6 +57,31 @@ export function limparParametroRecarga(): void {
     }
 }
 
+// Páginas abertas sem login (site, nota, links de mensagem/memória, cadastro). Quem caiu num erro
+// nelas pode não ter conta: o "Início" da tela de erro volta para o site em vez de pedir login.
+const PUBLICAS = [
+    /^\/$/,
+    /^\/recordacoes-publicas\//,
+    /^\/nota\//,
+    /^\/n\//,
+    /^\/melhor-idade\/memoria\//,
+    /^\/medicina-preventiva\/mensagem\//,
+    /^\/consulta-recordacao/,
+    /^\/privacidade/,
+    /^\/legado-app\/(login|redefinir-senha|titulares\/novo)/,
+    /^\/bloqueado/,
+];
+
+/** Para onde o botão "Início" da tela de erro leva, conforme a área em que a pessoa está. */
+export function inicioDaArea(pathname: string): string {
+    if (PUBLICAS.some((re) => re.test(pathname))) return "/";
+    if (pathname.startsWith("/admin-parceiro")) return "/admin-parceiro";
+    if (pathname.startsWith("/admin")) return "/admin";
+    if (pathname.startsWith("/melhor-idade")) return "/melhor-idade";
+    if (pathname.startsWith("/medicina-preventiva")) return "/medicina-preventiva";
+    return "/legado-app/selecao-modulos";
+}
+
 /** lazy() que, se o arquivo da tela não existir mais, recarrega em vez de quebrar. */
 export function lazyComRecarga<T extends ComponentType<any>>(importar: () => Promise<{ default: T }>) {
     return lazy(() =>

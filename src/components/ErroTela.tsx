@@ -1,5 +1,5 @@
 import { Component, type ReactNode } from "react";
-import { ehFalhaDeVersao, recarregarParaVersaoNova, recarregarSemCache } from "@/lib/carregarTela";
+import { ehFalhaDeVersao, inicioDaArea, recarregarParaVersaoNova, recarregarSemCache } from "@/lib/carregarTela";
 
 type Props = { children: ReactNode; chave: string };
 type Estado = { erro: Error | null; chave: string };
@@ -40,7 +40,7 @@ export class ErroTela extends Component<Props, Estado> {
                     </button>
                     <button
                         type="button"
-                        onClick={() => window.location.assign("/legado-app/selecao-modulos")}
+                        onClick={() => window.location.assign(inicioDaArea(window.location.pathname))}
                         className="rounded-xl border-2 border-[#2f6b5c] px-5 py-3 font-bold text-[#2f6b5c] active:scale-[0.98]"
                     >
                         Início
