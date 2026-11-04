@@ -95,7 +95,8 @@ export async function desativarPush(): Promise<void> {
 /** Ao sair da conta: o aparelho para de receber avisos da pessoa que saiu. */
 export async function esquecerAparelho(): Promise<void> {
     try {
-        await desativarPush();
+        // Com limite: se o service worker ou a rede travarem, o "Sair" não pode ficar preso aqui.
+        await Promise.race([desativarPush(), new Promise((resolve) => setTimeout(resolve, 3000))]);
     } catch {
         // sem push neste aparelho
     }

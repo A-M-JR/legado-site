@@ -6,6 +6,74 @@
   <meta http-equiv="X-UA-Compatible" content="IE=edge" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
+  <!--
+    Proteção contra tela branca (principalmente iPhone / app da Tela de Início).
+    Se o JS principal não carregar (arquivo de versão antiga após deploy, internet caindo),
+    o React nunca sobe e nada o recupera. Aqui: recarrega uma vez sem cache e, se ainda falhar,
+    mostra uma tela com "Tentar de novo". Mesma chave de src/lib/carregarTela.ts (evita loop).
+  -->
+  <script>
+    (function () {
+      var CHAVE = "legado-recarregou-em";
+      var falhou = false;
+
+      function recarregar() {
+        try {
+          var ultima = Number(sessionStorage.getItem(CHAVE) || 0);
+          if (Date.now() - ultima < 30000) return false;
+          sessionStorage.setItem(CHAVE, String(Date.now()));
+        } catch (e) { /* sem sessionStorage: recarrega mesmo assim */ }
+        try {
+          var url = new URL(location.href);
+          url.searchParams.set("_r", String(Date.now()));
+          location.replace(url.toString());
+        } catch (e) {
+          location.reload();
+        }
+        return true;
+      }
+
+      function mostrarFalha() {
+        if (window.__legadoIniciou) return;
+        var root = document.getElementById("root");
+        if (!root) return;
+        root.innerHTML =
+          '<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;background:#f6f1e8;font-family:-apple-system,BlinkMacSystemFont,sans-serif">' +
+          '<p style="margin:0;font-size:20px;font-weight:700;color:#2f6b5c">Algo não carregou direito</p>' +
+          '<p style="margin:0;max-width:320px;color:#4a5d54">Pode ser a internet ou uma atualização do app. Tente de novo.</p>' +
+          '<button type="button" id="legado-tentar" style="border:0;border-radius:12px;background:#2f6b5c;color:#fff;font-weight:700;font-size:16px;padding:12px 20px">Tentar de novo</button>' +
+          "</div>";
+        document.getElementById("legado-tentar").onclick = function () {
+          try { sessionStorage.removeItem(CHAVE); } catch (e) { }
+          recarregar();
+        };
+      }
+
+      function falhaDeArquivo() {
+        if (falhou || window.__legadoIniciou) return;
+        falhou = true;
+        if (!recarregar()) {
+          if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mostrarFalha);
+          else mostrarFalha();
+        }
+      }
+
+      // Script/CSS de /assets/ que não carregou (o evento não sobe, por isso a captura).
+      window.addEventListener("error", function (e) {
+        var alvo = e.target;
+        if (!alvo || alvo === window || !alvo.tagName) return;
+        var src = alvo.src || alvo.href || "";
+        if ((alvo.tagName === "SCRIPT" || alvo.tagName === "LINK") && src.indexOf("/assets/") !== -1) falhaDeArquivo();
+      }, true);
+
+      // Último recurso: o app não subiu em 15 s (erro ao iniciar o JS, por exemplo).
+      setTimeout(function () {
+        var root = document.getElementById("root");
+        if (!window.__legadoIniciou && root && !root.firstChild) mostrarFalha();
+      }, 15000);
+    })();
+  </script>
+
   <title>ILC — Instituto Legado e Conforto</title>
   <link rel="icon" type="image/png" href="/logo-ilc.png" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />

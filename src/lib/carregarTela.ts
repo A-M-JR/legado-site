@@ -4,9 +4,12 @@ import { lazy, type ComponentType } from "react";
 // estava com o app aberto (principalmente o app instalado no iPhone) ainda pede os arquivos da
 // versão antiga, que não existem mais: o import falha e a tela ficava branca e travada.
 // Aqui, a primeira falha recarrega a página (que já vem com a versão nova).
+// O index.html tem uma proteção irmã (script inline) para quando nem o JS principal carrega;
+// as duas usam a mesma chave para não entrarem em loop.
 
 const CHAVE = "legado-recarregou-em";
 const JANELA_MS = 30_000;
+export const PARAM_RECARGA = "_r";
 
 export function ehFalhaDeVersao(erro: unknown): boolean {
     const msg = erro instanceof Error ? erro.message : String(erro);
@@ -15,18 +18,43 @@ export function ehFalhaDeVersao(erro: unknown): boolean {
     );
 }
 
+/**
+ * Recarrega com um parâmetro novo na URL: o iPhone (principalmente o app da Tela de Início) às vezes
+ * devolve o index.html antigo do cache num reload() comum, e o JS antigo não existe mais → tela branca.
+ */
+export function recarregarSemCache(): void {
+    try {
+        const url = new URL(window.location.href);
+        url.searchParams.set(PARAM_RECARGA, String(Date.now()));
+        window.location.replace(url.toString());
+    } catch {
+        window.location.reload();
+    }
+}
+
 /** Recarrega uma vez; se já recarregou há pouco (o erro é outro), devolve false para mostrar a tela de erro. */
 export function recarregarParaVersaoNova(): boolean {
-    let ultima = 0;
     try {
-        ultima = Number(sessionStorage.getItem(CHAVE) || 0);
+        const ultima = Number(sessionStorage.getItem(CHAVE) || 0);
         if (Date.now() - ultima < JANELA_MS) return false;
         sessionStorage.setItem(CHAVE, String(Date.now()));
     } catch {
         // sessionStorage indisponível: recarrega mesmo assim
     }
-    window.location.reload();
+    recarregarSemCache();
     return true;
+}
+
+/** Tira o parâmetro de recarga da barra de endereço depois que a página nova abriu. */
+export function limparParametroRecarga(): void {
+    try {
+        const url = new URL(window.location.href);
+        if (!url.searchParams.has(PARAM_RECARGA)) return;
+        url.searchParams.delete(PARAM_RECARGA);
+        window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    } catch {
+        // sem history: deixa o parâmetro, não atrapalha
+    }
 }
 
 /** lazy() que, se o arquivo da tela não existir mais, recarrega em vez de quebrar. */

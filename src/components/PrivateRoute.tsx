@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
+import { comLimite, ehErroDeRede, FalhaDeRede, usuarioAtual } from "../lib/sessao";
 
 interface UserProfile {
     role: "admin_master" | "parceiro_admin" | "parceiro_operador" | "titular" | "familiar";
@@ -60,17 +61,27 @@ interface PrivateRouteProps {
 }
 
 export default function PrivateRoute({ allowedRoles }: PrivateRouteProps) {
-    const [loading, setLoading] = useState(true);
-    const [isAuth, setIsAuth] = useState(false);
+    const [loading, setLoadingEstado] = useState(true);
+    const [isAuth, setIsAuthEstado] = useState(false);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
     const [systemInMaintenance, setSystemInMaintenance] = useState(false);
+    const [semConexao, setSemConexao] = useState(false);
+    const [tentativa, setTentativa] = useState(0);
     const location = useLocation();
-    const navigate = useNavigate();
+    const navigateOriginal = useNavigate();
 
     useEffect(() => {
+        // Uma checagem antiga (rota anterior) que termina depois da nova não pode redirecionar nem mexer no estado.
+        let cancelado = false;
+        const navigate: typeof navigateOriginal = ((...args: Parameters<typeof navigateOriginal>) => {
+            if (!cancelado) return navigateOriginal(...args);
+        }) as typeof navigateOriginal;
+        const setLoading = (v: boolean) => !cancelado && setLoadingEstado(v);
+        const setIsAuth = (v: boolean) => !cancelado && setIsAuthEstado(v);
+
         async function checkAuth() {
             try {
-                const { data: { user } } = await supabase.auth.getUser();
+                const user = await usuarioAtual(supabase.auth);
 
                 if (!user) {
                     setIsAuth(false);
@@ -81,11 +92,16 @@ export default function PrivateRoute({ allowedRoles }: PrivateRouteProps) {
                 setIsAuth(true);
 
                 // buscar perfil do usuário
-                const { data: profile, error } = await supabase
-                    .from("usuarios_app")
-                    .select("role, parceiro_id, titular_id, status")
-                    .eq("auth_id", user.id)
-                    .single();
+                const { data: profile, error } = await comLimite(
+                    supabase
+                        .from("usuarios_app")
+                        .select("role, parceiro_id, titular_id, status")
+                        .eq("auth_id", user.id)
+                        .maybeSingle()
+                );
+
+                if (error && ehErroDeRede(error)) throw new FalhaDeRede(error.message);
+                if (cancelado) return;
 
                 if (error || !profile) {
                     console.error("Erro ao buscar perfil:", error);
@@ -94,6 +110,7 @@ export default function PrivateRoute({ allowedRoles }: PrivateRouteProps) {
                     return;
                 }
 
+                setSemConexao(false);
                 setUserProfile(profile);
 
                 // Se allowedRoles foi passado, checar permissão imediatamente
@@ -103,32 +120,44 @@ export default function PrivateRoute({ allowedRoles }: PrivateRouteProps) {
                 }
 
                 // buscar configuração do sistema (manutenção)
-                const { data: configData } = await supabase
-                    .from("config_sistema")
-                    .select("manutencao_ativa")
-                    .limit(1)
-                    .maybeSingle();
+                // Sem resposta, segue sem manutenção (não trava a entrada por causa disso).
+                const { data: configData } = await comLimite(
+                    supabase.from("config_sistema").select("manutencao_ativa").limit(1).maybeSingle()
+                ).catch(() => ({ data: null }));
+                if (cancelado) return;
 
                 if (configData?.manutencao_ativa) {
                     setSystemInMaintenance(true);
                 }
 
-                // log de acesso (uma vez por sessão)
+                // log de acesso (uma vez por sessão) — em segundo plano: não segura a tela.
                 const logKey = `log_${user.id}`;
-                const logRegistrado = sessionStorage.getItem(logKey);
+                let logRegistrado: string | null = null;
+                try {
+                    logRegistrado = sessionStorage.getItem(logKey);
+                } catch {
+                    logRegistrado = null;
+                }
 
                 if (!logRegistrado && !isLoggingIn) {
                     isLoggingIn = true;
-                    const identidade = await resolverIdentidadeLogin(profile, user);
-                    await supabase.from("login_logs").insert({
-                        auth_id: user.id,
-                        parceiro_id: profile.parceiro_id,
-                        user_agent: navigator.userAgent,
-                        sucesso: true,
-                        ...identidade,
-                    });
-                    sessionStorage.setItem(logKey, "true");
-                    isLoggingIn = false;
+                    (async () => {
+                        try {
+                            const identidade = await resolverIdentidadeLogin(profile, user);
+                            const { error: erroLog } = await supabase.from("login_logs").insert({
+                                auth_id: user.id,
+                                parceiro_id: profile.parceiro_id,
+                                user_agent: navigator.userAgent,
+                                sucesso: true,
+                                ...identidade,
+                            });
+                            if (!erroLog) sessionStorage.setItem(logKey, "true");
+                        } catch (erroLog) {
+                            console.warn("[login_logs]", erroLog);
+                        } finally {
+                            isLoggingIn = false;
+                        }
+                    })();
                 }
 
                 // verificar status da conta
@@ -201,13 +230,19 @@ export default function PrivateRoute({ allowedRoles }: PrivateRouteProps) {
                     (profile.role === "titular" || profile.role === "familiar") &&
                     (path === "/" || path === "/legado-app")
                 ) {
-                    const { data: modulosData } = await supabase
-                        .from("titular_modulos")
-                        .select("modulos(nome)")
-                        .eq("titular_id", profile.titular_id)
-                        .eq("habilitado", true);
+                    const { data: modulosData, error: modulosErro } = await comLimite(
+                        supabase
+                            .from("titular_modulos")
+                            .select("modulos(nome)")
+                            .eq("titular_id", profile.titular_id)
+                            .eq("habilitado", true)
+                    );
+                    if (modulosErro && ehErroDeRede(modulosErro)) throw new FalhaDeRede(modulosErro.message);
+                    if (cancelado) return;
 
-                    const modulos = modulosData?.map((item: any) => item.modulos.nome) || [];
+                    const modulos: string[] = (modulosData ?? [])
+                        .map((item: any) => item?.modulos?.nome)
+                        .filter(Boolean);
                     const qtdModulos = modulos.length;
 
                     if (qtdModulos === 0) {
@@ -225,8 +260,14 @@ export default function PrivateRoute({ allowedRoles }: PrivateRouteProps) {
 
                 setLoading(false);
             } catch (err) {
+                if (cancelado) return;
                 console.error("Erro na autenticação:", err);
-                setIsAuth(false);
+                if (err instanceof FalhaDeRede || ehErroDeRede(err as Error)) {
+                    // Logado, mas sem conexão: mostra "Tentar de novo" em vez de mandar ao login.
+                    setSemConexao(true);
+                } else {
+                    setIsAuth(false);
+                }
                 setLoading(false);
             }
         }
@@ -244,9 +285,10 @@ export default function PrivateRoute({ allowedRoles }: PrivateRouteProps) {
         });
 
         return () => {
+            cancelado = true;
             authListener?.subscription.unsubscribe();
         };
-    }, [navigate, location.pathname, allowedRoles]);
+    }, [navigateOriginal, location.pathname, allowedRoles, tentativa]);
 
     // loading UI
     if (loading) {
@@ -256,6 +298,27 @@ export default function PrivateRoute({ allowedRoles }: PrivateRouteProps) {
                     <div className="inline-block animate-spin rounded-full h-12 w-12 border-4 border-legado-primary/30 border-t-legado-primary mb-4"></div>
                     <p className="text-gray-600 font-medium">Carregando seu ambiente...</p>
                 </div>
+            </div>
+        );
+    }
+
+    // logado, mas sem resposta do servidor (só antes de a tela abrir a primeira vez)
+    if (semConexao && !userProfile) {
+        return (
+            <div className="min-h-screen flex flex-col items-center justify-center gap-4 px-6 text-center bg-[#f6f1e8]">
+                <p className="text-xl font-bold text-[#2f6b5c]">Sem conexão no momento</p>
+                <p className="max-w-sm text-[#4a5d54]">Não conseguimos falar com o servidor. Confira a internet e tente de novo.</p>
+                <button
+                    type="button"
+                    onClick={() => {
+                        setSemConexao(false);
+                        setLoadingEstado(true);
+                        setTentativa((t) => t + 1);
+                    }}
+                    className="rounded-xl bg-[#2f6b5c] px-5 py-3 font-bold text-white active:scale-[0.98]"
+                >
+                    Tentar de novo
+                </button>
             </div>
         );
     }

@@ -1,5 +1,5 @@
 import { Component, type ReactNode } from "react";
-import { ehFalhaDeVersao, recarregarParaVersaoNova } from "@/lib/carregarTela";
+import { ehFalhaDeVersao, recarregarParaVersaoNova, recarregarSemCache } from "@/lib/carregarTela";
 
 type Props = { children: ReactNode; chave: string };
 type Estado = { erro: Error | null; chave: string };
@@ -33,7 +33,7 @@ export class ErroTela extends Component<Props, Estado> {
                 <div className="flex gap-3">
                     <button
                         type="button"
-                        onClick={() => window.location.reload()}
+                        onClick={() => recarregarSemCache()}
                         className="rounded-xl bg-[#2f6b5c] px-5 py-3 font-bold text-white active:scale-[0.98]"
                     >
                         Tentar de novo

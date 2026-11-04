@@ -27,12 +27,17 @@ export function MiDatePicker({
     function abrirCalendario() {
         const input = inputRef.current;
         if (!input) return;
-        if (typeof input.showPicker === "function") {
-            input.showPicker();
-        } else {
-            input.focus();
-            input.click();
+        // showPicker pode lançar erro (ex.: Safari antigo ou sem toque direto); aí cai no foco/clique.
+        try {
+            if (typeof input.showPicker === "function") {
+                input.showPicker();
+                return;
+            }
+        } catch {
+            // segue para o plano B
         }
+        input.focus();
+        input.click();
     }
 
     return (

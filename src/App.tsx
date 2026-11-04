@@ -1,4 +1,4 @@
-import { Suspense } from 'react'
+import { Suspense, useLayoutEffect } from 'react'
 import { lazyComRecarga } from './lib/carregarTela'
 import { ErroTela } from './components/ErroTela'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
@@ -79,10 +79,26 @@ function TelaComProtecao({ children }: { children: React.ReactNode }) {
   return <ErroTela chave={pathname}>{children}</ErroTela>
 }
 
+// Trocar de tela volta ao topo. Sem isto a tela nova abria no ponto em que a anterior estava rolada
+// (ex.: Home lá embaixo → login), e no iPhone isso aparecia como tela branca até rolar.
+// Desliga o scroll suave (html { scroll-behavior: smooth }) só para este salto.
+function VoltarAoTopo() {
+  const { pathname } = useLocation()
+  useLayoutEffect(() => {
+    const html = document.documentElement
+    const anterior = html.style.scrollBehavior
+    html.style.scrollBehavior = 'auto'
+    window.scrollTo(0, 0)
+    html.style.scrollBehavior = anterior
+  }, [pathname])
+  return null
+}
+
 export default function App() {
   return (
     <BrowserRouter>
       <ThemeProvider />
+      <VoltarAoTopo />
       <TelaComProtecao>
       <Suspense fallback={<PageLoader />}>
         <Routes>
