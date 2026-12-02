@@ -54,6 +54,62 @@ function ehEquipeParceiro(role?: string | null): boolean {
     return role === "parceiro_admin" || role === "parceiro_operador";
 }
 
+/** Trecho do nome do módulo (tabela modulos) exigido pela rota; null = rota sem módulo. */
+function moduloDaRota(path: string): "legado" | "idoso" | "preventiva" | null {
+    if (path === "/medicina-preventiva" || path.startsWith("/medicina-preventiva/")) return "preventiva";
+    if (path === "/melhor-idade" || path.startsWith("/melhor-idade/")) return "idoso";
+    if (path.startsWith("/legado-app/") && !path.startsWith("/legado-app/selecao-modulos")) return "legado";
+    return null;
+}
+
+// Nomes dos módulos liberados, por conta, por pouco tempo: evita 2 consultas a cada troca de tela.
+const CACHE_MODULOS_MS = 60_000;
+let cacheModulos: { chave: string; nomes: string[]; em: number } | null = null;
+
+/** Erro de rede lança FalhaDeRede (vira "Sem conexão"); qualquer outro erro = não liberado. */
+async function nomesModulosLiberados(profile: UserProfile): Promise<string[]> {
+    const equipe = ehEquipeParceiro(profile.role);
+    const dono = equipe ? profile.parceiro_id : profile.titular_id;
+    if (!dono || !(equipe || profile.role === "titular" || profile.role === "familiar")) return [];
+
+    const chave = `${profile.role}:${dono}`;
+    if (cacheModulos && cacheModulos.chave === chave && Date.now() - cacheModulos.em < CACHE_MODULOS_MS) {
+        return cacheModulos.nomes;
+    }
+
+    const { data: vinculos, error } = await comLimite(
+        equipe
+            ? supabase.from("parceiro_modulos").select("modulo_id").eq("parceiro_id", dono).eq("habilitado", true)
+            : supabase.from("titular_modulos").select("modulo_id").eq("titular_id", dono).eq("habilitado", true)
+    );
+    if (error) {
+        if (ehErroDeRede(error)) throw new FalhaDeRede(error.message);
+        return [];
+    }
+    const ids = (vinculos ?? []).map((r: { modulo_id: string }) => r.modulo_id);
+
+    let nomes: string[] = [];
+    if (ids.length > 0) {
+        const { data: modulos, error: erroModulos } = await comLimite(
+            supabase.from("modulos").select("nome").in("id", ids).eq("ativo", true)
+        );
+        if (erroModulos) {
+            if (ehErroDeRede(erroModulos)) throw new FalhaDeRede(erroModulos.message);
+            return [];
+        }
+        nomes = (modulos ?? []).map((m: { nome: string | null }) => (m.nome ?? "").toLowerCase());
+    }
+
+    cacheModulos = { chave, nomes, em: Date.now() };
+    return nomes;
+}
+
+/** O módulo da rota está habilitado para esta conta? */
+async function moduloLiberado(profile: UserProfile, chave: string): Promise<boolean> {
+    const nomes = await nomesModulosLiberados(profile);
+    return nomes.some((n) => n.includes(chave));
+}
+
 let isLoggingIn = false;
 
 interface PrivateRouteProps {
@@ -258,6 +314,21 @@ export default function PrivateRoute({ allowedRoles }: PrivateRouteProps) {
                     }
                 }
 
+                // -------------------------------------
+                // 🧩 MÓDULO PRECISA ESTAR LIBERADO
+                // Antes, digitar o endereço (ex.: /medicina-preventiva) abria o módulo mesmo sem
+                // ele estar habilitado. Titular/familiar: titular_modulos; equipe da clínica
+                // (pré-visualização): parceiro_modulos. Admin master vê tudo.
+                // -------------------------------------
+                const chaveModulo = moduloDaRota(path);
+                if (chaveModulo && profile.role !== "admin_master") {
+                    const liberado = await moduloLiberado(profile, chaveModulo);
+                    if (cancelado) return;
+                    if (!liberado) {
+                        return navigate("/bloqueado", { replace: true, state: { status: "bloqueado" } });
+                    }
+                }
+
                 setLoading(false);
             } catch (err) {
                 if (cancelado) return;
@@ -279,6 +350,7 @@ export default function PrivateRoute({ allowedRoles }: PrivateRouteProps) {
                 setIsAuth(false);
                 setUserProfile(null);
                 sessionStorage.clear();
+                cacheModulos = null;
                 isLoggingIn = false;
                 navigate("/legado-app/login", { replace: true });
             }

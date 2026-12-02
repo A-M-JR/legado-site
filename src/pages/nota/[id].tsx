@@ -24,6 +24,43 @@ import {
 const FOTO = 168;
 const COROA = FOTO + 64;
 
+// Sem resposta nesse tempo (rede móvel ruim, navegador interno do WhatsApp travado), mostra
+// "Tentar de novo" em vez de deixar o visitante olhando a rodinha para sempre.
+const TEMPO_LIMITE_MS = 15_000;
+
+function comTempoLimite<T>(promessa: Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("Tempo esgotado ao carregar a homenagem")), TEMPO_LIMITE_MS);
+        promessa.then(
+            (valor) => {
+                clearTimeout(timer);
+                resolve(valor);
+            },
+            (erro) => {
+                clearTimeout(timer);
+                reject(erro);
+            }
+        );
+    });
+}
+
+// Impressão / "Salvar como PDF": cabe numa folha A4. Some o que só serve na tela (botões, compartilhar)
+// e a foto/espaçamentos encolhem um pouco. As classes nota-* ficam só aqui.
+const CSS_IMPRESSAO = `
+@media print {
+    @page { size: A4 portrait; margin: 10mm; }
+    html, body { background: #fff !important; }
+    .nota-pagina { min-height: 0 !important; padding: 0 !important; background: #fff !important; }
+    .nota-artigo { box-shadow: none !important; max-width: none !important; padding: 18px 28px 22px !important;
+        break-inside: avoid; page-break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .nota-foto { zoom: 0.8; margin-top: 8px !important; }
+    .nota-divisor { margin: 14px 0 !important; }
+    .nota-convite { margin-top: 14px !important; padding: 16px 20px !important; box-shadow: none !important; }
+    .nota-tela { display: none !important; }
+    .nota-impressao { display: block !important; }
+}
+`;
+
 export default function NotaFalecimentoPage() {
     const { id } = useParams();
     const navigate = useNavigate();
@@ -43,7 +80,7 @@ export default function NotaFalecimentoPage() {
             setSemConexao(false);
             const cleanId = id.trim();
             try {
-                const [p, n] = await Promise.all([buscarHomenageado(cleanId), buscarNota(cleanId)]);
+                const [p, n] = await comTempoLimite(Promise.all([buscarHomenageado(cleanId), buscarNota(cleanId)]));
                 if (ignorar) return;
                 setPessoa(p);
                 setNota(n);
@@ -142,9 +179,10 @@ export default function NotaFalecimentoPage() {
         "inline-flex items-center gap-1.5 text-xs font-semibold rounded-full px-3 py-1.5 border bg-white transition hover:brightness-95";
 
     return (
-        <div className="min-h-screen px-3 pt-6 pb-24 sm:px-4 sm:pt-10" style={{ background: "#f6f1e8" }}>
+        <div className="nota-pagina min-h-screen px-3 pt-6 pb-24 sm:px-4 sm:pt-10" style={{ background: "#f6f1e8" }}>
+            <style>{CSS_IMPRESSAO}</style>
             <article
-                className="relative w-full max-w-2xl mx-auto overflow-hidden font-serif rounded-[28px] px-5 pt-6 pb-8 sm:px-10 sm:pt-8 shadow-[0_10px_40px_rgba(140,110,60,0.12)]"
+                className="nota-artigo relative w-full max-w-2xl mx-auto overflow-hidden font-serif rounded-[28px] px-5 pt-6 pb-8 sm:px-10 sm:pt-8 shadow-[0_10px_40px_rgba(140,110,60,0.12)]"
                 style={{ background: COR.fundo, border: `1.5px solid ${COR.moldura}`, color: COR.texto }}
             >
                 <Raminho style={{ bottom: "6px", left: "2px", transform: "rotate(185deg) scaleX(-1)" }} />
@@ -159,7 +197,7 @@ export default function NotaFalecimentoPage() {
                 </header>
 
                 {/* Foto com coroa */}
-                <div className="relative mx-auto mt-6" style={{ width: COROA, height: COROA }}>
+                <div className="nota-foto relative mx-auto mt-6" style={{ width: COROA, height: COROA }}>
                     <Coroa size={COROA} />
                     <div
                         className="absolute rounded-full overflow-hidden"
@@ -197,7 +235,7 @@ export default function NotaFalecimentoPage() {
                     <p className="mt-4 mx-auto max-w-md text-lg sm:text-xl italic leading-relaxed">“{frase}”</p>
                 </div>
 
-                <div className="my-6">
+                <div className="nota-divisor my-6">
                     <Divisor />
                 </div>
 
@@ -223,7 +261,7 @@ export default function NotaFalecimentoPage() {
                                     {c.endereco && (
                                         <p className="mt-1 text-[13px] leading-snug" style={{ color: COR.suave }}>{c.endereco}</p>
                                     )}
-                                    <div className="mt-auto pt-3 flex flex-wrap justify-center gap-2 font-sans">
+                                    <div className="nota-tela mt-auto pt-3 flex flex-wrap justify-center gap-2 font-sans">
                                         <a
                                             href={linkMaps(c)}
                                             target="_blank"
@@ -257,14 +295,17 @@ export default function NotaFalecimentoPage() {
 
                 {/* Convite de conforto */}
                 <section
-                    className="mt-6 bg-white rounded-3xl px-5 py-6 sm:px-8 text-center"
+                    className="nota-convite mt-6 bg-white rounded-3xl px-5 py-6 sm:px-8 text-center"
                     style={{ border: `1px solid ${COR.moldura}`, boxShadow: "0 4px 14px rgba(201,169,110,0.12)" }}
                 >
                     <h2 className="text-xl sm:text-2xl font-bold" style={{ color: COR.titulo }}>Deixe sua recordação 💙</h2>
                     <p className="mt-2 mx-auto max-w-md leading-relaxed">
                         Uma mensagem de carinho certamente levará conforto e alegria aos corações entristecidos da família.
                     </p>
-                    <div className={`mt-5 grid gap-3 font-sans ${coroaLink ? "sm:grid-cols-2" : ""}`}>
+                    <p className="nota-impressao hidden mt-3 font-sans text-sm font-semibold" style={{ color: COR.titulo }}>
+                        {linkCompartilhamento(pessoa.id, pessoa.nome).replace(/^https:\/\//, "")}
+                    </p>
+                    <div className={`nota-tela mt-5 grid gap-3 font-sans ${coroaLink ? "sm:grid-cols-2" : ""}`}>
                         <button
                             type="button"
                             onClick={() => navigate(`/recordacoes-publicas/${pessoa.id}`)}
@@ -287,7 +328,7 @@ export default function NotaFalecimentoPage() {
                     </div>
                 </section>
 
-                <div className="mt-5 flex justify-center font-sans">
+                <div className="nota-tela mt-5 flex justify-center font-sans">
                     <button
                         type="button"
                         onClick={copiarLink}
@@ -308,7 +349,7 @@ export default function NotaFalecimentoPage() {
             <button
                 type="button"
                 onClick={compartilhar}
-                className="fixed bottom-5 right-5 w-14 h-14 rounded-full text-white shadow-xl flex items-center justify-center transition hover:brightness-110 active:scale-95"
+                className="nota-tela fixed bottom-5 right-5 w-14 h-14 rounded-full text-white shadow-xl flex items-center justify-center transition hover:brightness-110 active:scale-95"
                 style={{ background: COR.titulo }}
                 aria-label="Compartilhar nota de falecimento"
             >

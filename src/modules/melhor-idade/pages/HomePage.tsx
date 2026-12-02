@@ -6,8 +6,6 @@ import {
 
     Pill,
 
-    Calendar,
-
     Sparkles,
 
     Users,
@@ -19,6 +17,12 @@ import {
     Stethoscope,
 
     ClipboardList,
+
+    Utensils,
+
+    Droplets,
+
+    Activity,
 
 } from "lucide-react";
 
@@ -36,25 +40,26 @@ import { MiConsultasResumo } from "../components/MiConsultasCalendario";
 
 import { useMelhorIdade } from "../context/MelhorIdadeContext";
 
-import { agendaService } from "../services/agendaService";
+// A tela Minha rotina grava em mi_cuidados (cuidadoService): o resumo tem de ler a mesma tabela.
+import { cuidadoService } from "../services/cuidadoService";
 
 import { receitasService } from "../services/receitasService";
 
 import { consultasFuturas } from "../lib/consultaDates";
 
-import type { ConsultaMedica, TarefaDia } from "../types";
+import type { ConsultaMedica, CuidadoTarefa } from "../types";
 
 
 
-const ICON_MAP = {
+const ICON_MAP: Record<string, typeof Pill> = {
 
-    medicacao: Pill,
+    remedio: Pill,
 
-    compromisso: Calendar,
+    comida: Utensils,
 
-    cuidado: Sparkles,
+    higiene: Droplets,
 
-    momento: Sparkles,
+    atividade: Activity,
 
 };
 
@@ -62,13 +67,13 @@ const ICON_MAP = {
 
 const ICON_BG: Record<string, string> = {
 
-    medicacao: "text-blue-600",
+    remedio: "text-blue-600",
 
-    compromisso: "text-emerald-600",
+    comida: "text-emerald-600",
 
-    cuidado: "text-amber-600",
+    higiene: "text-amber-600",
 
-    momento: "text-orange-500",
+    atividade: "text-orange-500",
 
 };
 
@@ -80,7 +85,7 @@ export default function HomePage() {
 
     const { profile, updateHumor, refreshProfile } = useMelhorIdade();
 
-    const [tarefas, setTarefas] = useState<TarefaDia[]>([]);
+    const [tarefas, setTarefas] = useState<CuidadoTarefa[]>([]);
 
     const [consultas, setConsultas] = useState<ConsultaMedica[]>([]);
 
@@ -105,7 +110,7 @@ export default function HomePage() {
 
         Promise.all([
 
-            agendaService.list().then(setTarefas).catch(falhou),
+            cuidadoService.list().then(setTarefas).catch(falhou),
 
             receitasService.listConsultas().then(setConsultas).catch(falhou),
 
@@ -394,9 +399,9 @@ export default function HomePage() {
 
                                     titulo={t.titulo}
 
-                                    descricao={t.descricao}
+                                    descricao={t.desc ?? ""}
 
-                                    horario={t.horario}
+                                    horario={t.hora}
 
                                     onClick={() => navigate("/melhor-idade/minha-rotina")}
 

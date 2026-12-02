@@ -3,7 +3,9 @@
 // devolvemos um HTML mínimo com as meta tags OG do homenageado e
 // redirecionamos o visitante humano para a página React.
 
-const SITE_URL = "https://legadoeconforto.com.br";
+// Direto no www: o domínio sem www responde 308 para o www, e cada salto a mais é um ponto de falha
+// no navegador interno do WhatsApp/Instagram no celular (e o robô do preview também segue o redirect).
+const SITE_URL = "https://www.legadoeconforto.com.br";
 const FALLBACK_IMAGE = `${SITE_URL}/logo-ilc.png`;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

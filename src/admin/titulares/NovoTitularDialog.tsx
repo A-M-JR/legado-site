@@ -240,7 +240,7 @@ export default function NovoTitularDialog({ open, onClose, refresh }: NovoTitula
                 }
 
                 if (moduloIdoso) {
-                    const idoso = modulos.find((m) => m.nome === "Cuidados ao Idoso");
+                    const idoso = modulos.find((m) => m.nome === "Cuidado ao Idoso");
                     if (idoso) modulosParaHabilitar.push({ titular_id: titularId, modulo_id: idoso.id, habilitado: true });
                 }
 

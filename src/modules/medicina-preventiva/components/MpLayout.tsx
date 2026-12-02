@@ -25,18 +25,27 @@ export default function MpLayout() {
     }>();
     const [multiModulo, setMultiModulo] = useState(true);
     const [saindo, setSaindo] = useState(false);
-    const [consentimentoOk, setConsentimentoOk] = useState<boolean | null>(null);
+    // null = verificando; "erro" = não deu para confirmar o aceite (rede/sessão).
+    const [consentimentoOk, setConsentimentoOk] = useState<boolean | "erro" | null>(null);
+    const [tentativaConsentimento, setTentativaConsentimento] = useState(0);
 
     useEffect(() => {
         limparMpScope();
     }, []);
 
+    // LGPD: sem confirmação do aceite o módulo NÃO abre. Antes, qualquer falha na checagem
+    // (ex.: sem internet) liberava o acesso sem o termo aceito.
     useEffect(() => {
+        let cancelado = false;
+        setConsentimentoOk(null);
         consentimentoService
             .jaAceitou(MP_TERMO_VERSAO)
-            .then(setConsentimentoOk)
-            .catch(() => setConsentimentoOk(true));
-    }, []);
+            .then((ok) => !cancelado && setConsentimentoOk(ok))
+            .catch(() => !cancelado && setConsentimentoOk("erro"));
+        return () => {
+            cancelado = true;
+        };
+    }, [tentativaConsentimento]);
 
     useEffect(() => {
         async function checkModulos() {
@@ -68,6 +77,32 @@ export default function MpLayout() {
         return (
             <div className="min-h-screen bg-[#f8fcfb] flex items-center justify-center">
                 <HeartPulse className="h-8 w-8 text-[#5ba58c] animate-pulse" />
+            </div>
+        );
+    }
+
+    if (consentimentoOk === "erro") {
+        return (
+            <div className="min-h-screen bg-[#f8fcfb] flex flex-col items-center justify-center gap-4 px-6 text-center">
+                <HeartPulse className="h-8 w-8 text-[#5ba58c]" />
+                <p className="text-xl font-bold text-[#255f4f]">Não foi possível verificar o termo de consentimento</p>
+                <p className="max-w-sm text-sm text-[#6b8c7d]">
+                    Confira a internet e tente de novo. O módulo só abre depois de confirmarmos o seu aceite.
+                </p>
+                <button
+                    type="button"
+                    onClick={() => setTentativaConsentimento((t) => t + 1)}
+                    className="rounded-xl bg-[#5ba58c] px-5 py-3 font-bold text-white active:scale-[0.98]"
+                >
+                    Tentar de novo
+                </button>
+                <button
+                    type="button"
+                    onClick={() => navigate("/legado-app/selecao-modulos")}
+                    className="text-sm font-semibold text-[#6b8c7d] py-2"
+                >
+                    Voltar
+                </button>
             </div>
         );
     }

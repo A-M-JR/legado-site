@@ -54,29 +54,32 @@ export const equipeService = {
             data: { session: sessaoAdmin },
         } = await supabase.auth.getSession();
 
+        if (!sessaoAdmin) throw new Error("Sessão do administrador não encontrada. Entre de novo.");
+
+        let authId: string;
         try {
             // Retoma a conta se uma tentativa anterior parou no meio (ver lib/cadastroAuth.ts)
-            const authId = await criarOuRetomarContaAuth(input.email.trim(), input.senha, input.nome);
-
-            const { error: vinculoError } = await supabase.from("usuarios_app").insert({
-                auth_id: authId,
-                parceiro_id: scope.parceiroId,
-                titular_id: null,
-                role: "parceiro_operador",
-                status: "ativo",
-                nome: input.nome,
-                email: input.email,
-            });
-
-            if (vinculoError) throw new Error(vinculoError.message);
+            authId = await criarOuRetomarContaAuth(input.email.trim(), input.senha, input.nome);
         } finally {
-            if (sessaoAdmin) {
-                await supabase.auth.setSession({
-                    access_token: sessaoAdmin.access_token,
-                    refresh_token: sessaoAdmin.refresh_token,
-                });
-            }
+            await supabase.auth.setSession({
+                access_token: sessaoAdmin.access_token,
+                refresh_token: sessaoAdmin.refresh_token,
+            });
         }
+
+        // O vínculo é gravado com a sessão do admin da clínica: o banco (migration 038) só aceita
+        // parceiro_operador criado pelo parceiro_admin — a conta nova não pode se auto-vincular.
+        const { error: vinculoError } = await supabase.from("usuarios_app").insert({
+            auth_id: authId,
+            parceiro_id: scope.parceiroId,
+            titular_id: null,
+            role: "parceiro_operador",
+            status: "ativo",
+            nome: input.nome,
+            email: input.email,
+        });
+
+        if (vinculoError) throw new Error(vinculoError.message);
     },
 
     async setStatus(id: string, status: "ativo" | "inativo"): Promise<void> {
