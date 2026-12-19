@@ -3,6 +3,7 @@ import { useOutletContext } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DatePicker, DateTimePicker } from "@/components/ui/date-picker";
 import { Textarea } from "@/components/ui/textarea";
 import {
     Table,
@@ -36,12 +37,14 @@ import { toast } from "@/hooks/use-toast";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
 import { ehImagem, formatarTamanho, uploadArquivo, validarTipo } from "@/lib/uploadArquivo";
 import { examesParceiroService } from "../services/examesParceiroService";
-import { listPacientes, type PacienteResumo } from "../services/parceiroScope";
+import { listPacientes, opcoesDePacientes, type PacienteResumo } from "../services/parceiroScope";
+import { Combobox } from "@/components/ui/combobox";
 import { unidadesService } from "../services/unidadesService";
 import { AnexoMini, AnexoTile, VisualizadorAnexo } from "@/modules/medicina-preventiva/components/ExameAnexos";
 import { MP_EXAMES_PASTA } from "@/modules/medicina-preventiva/lib/storage";
 import {
     fmtData,
+    hojeSP,
     isoParaInputLocal,
     inputLocalParaIso,
 } from "@/modules/medicina-preventiva/lib/datas";
@@ -157,6 +160,7 @@ export default function ExamesParceiroPage() {
         () => pacientes.find((p) => p.titularId === form.titularId) ?? null,
         [pacientes, form.titularId]
     );
+    const opcoesPacientes = useMemo(() => opcoesDePacientes(pacientes), [pacientes]);
 
     function limparPendentes(lista: Pendente[]) {
         lista.forEach((p) => p.preview && URL.revokeObjectURL(p.preview));
@@ -479,18 +483,12 @@ export default function ExamesParceiroPage() {
                     <CardTitle className="text-base text-[#255f4f]">Filtros</CardTitle>
                 </CardHeader>
                 <CardContent className="grid gap-3 sm:grid-cols-2">
-                    <select
+                    <Combobox
+                        aria-label="Filtrar por paciente"
                         value={filtroPaciente}
-                        onChange={(e) => setFiltroPaciente(e.target.value)}
-                        className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-                    >
-                        <option value="todos">Todos os pacientes</option>
-                        {pacientes.map((p) => (
-                            <option key={p.titularId} value={p.titularId}>
-                                {p.nome}
-                            </option>
-                        ))}
-                    </select>
+                        onChange={setFiltroPaciente}
+                        options={[{ value: "todos", label: "Todos os pacientes" }, ...opcoesPacientes]}
+                    />
                     <select
                         value={filtroStatus}
                         onChange={(e) => setFiltroStatus(e.target.value as ExameStatus | "todos")}
@@ -650,22 +648,15 @@ export default function ExamesParceiroPage() {
                     <form onSubmit={salvar} className="space-y-4">
                         <div className="space-y-1.5">
                             <label className="text-xs font-semibold text-[#4f665a]">Paciente</label>
-                            <select
+                            <Combobox
+                                aria-label="Paciente"
                                 value={form.titularId}
-                                onChange={(e) =>
-                                    setForm((f) => ({ ...f, titularId: e.target.value }))
-                                }
+                                onChange={(v) => setForm((f) => ({ ...f, titularId: v }))}
                                 disabled={!!editandoId}
-                                className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
                                 required
-                            >
-                                <option value="">Selecione o paciente</option>
-                                {pacientes.map((p) => (
-                                    <option key={p.titularId} value={p.titularId}>
-                                        {p.nome}
-                                    </option>
-                                ))}
-                            </select>
+                                placeholder="Digite o nome do paciente"
+                                options={opcoesPacientes}
+                            />
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -735,39 +726,30 @@ export default function ExamesParceiroPage() {
                                 <label className="text-xs font-semibold text-[#4f665a]">
                                     Data do pedido
                                 </label>
-                                <Input
-                                    type="date"
+                                <DatePicker
+                                    aria-label="Data do pedido"
                                     value={form.dataSolicitacao}
-                                    onChange={(e) =>
-                                        setForm((f) => ({ ...f, dataSolicitacao: e.target.value }))
-                                    }
+                                    onChange={(v) => setForm((f) => ({ ...f, dataSolicitacao: v }))}
                                 />
                             </div>
                             <div className="space-y-1.5">
                                 <label className="text-xs font-semibold text-[#4f665a]">
                                     Agendado para
                                 </label>
-                                <Input
-                                    type="datetime-local"
+                                <DateTimePicker
                                     value={form.dataHoraAgendadaLocal}
-                                    onChange={(e) =>
-                                        setForm((f) => ({
-                                            ...f,
-                                            dataHoraAgendadaLocal: e.target.value,
-                                        }))
-                                    }
+                                    onChange={(v) => setForm((f) => ({ ...f, dataHoraAgendadaLocal: v }))}
                                 />
                             </div>
                             <div className="space-y-1.5">
                                 <label className="text-xs font-semibold text-[#4f665a]">
                                     Realizado em
                                 </label>
-                                <Input
-                                    type="date"
+                                <DatePicker
+                                    aria-label="Realizado em"
                                     value={form.dataRealizacao}
-                                    onChange={(e) =>
-                                        setForm((f) => ({ ...f, dataRealizacao: e.target.value }))
-                                    }
+                                    max={hojeSP()}
+                                    onChange={(v) => setForm((f) => ({ ...f, dataRealizacao: v }))}
                                 />
                             </div>
                         </div>

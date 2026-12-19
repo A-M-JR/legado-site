@@ -23,6 +23,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Combobox } from "@/components/ui/combobox";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -372,15 +373,16 @@ export default function GerenciarUsuario({ open, onClose, user, refresh }: any) 
                                         {/* Novo: Seleção de Parceiro */}
                                         <div className="space-y-2">
                                             <Label>Empresa Parceira (atribuir)</Label>
-                                            <Select value={parceiroId} onValueChange={(v) => setParceiroId(v)}>
-                                                <SelectTrigger><SelectValue placeholder="Nenhuma" /></SelectTrigger>
-                                                <SelectContent>
-                                                    <SelectItem value="none">— Nenhuma —</SelectItem>
-                                                    {parceiros.map(p => (
-                                                        <SelectItem key={p.id} value={p.id}>{p.nome}</SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
+                                            <Combobox
+                                                aria-label="Empresa parceira"
+                                                value={parceiroId}
+                                                onChange={setParceiroId}
+                                                placeholder="Digite o nome do parceiro"
+                                                options={[
+                                                    { value: "none", label: "— Nenhuma —" },
+                                                    ...parceiros.map((p) => ({ value: String(p.id), label: String(p.nome ?? "") })),
+                                                ]}
+                                            />
                                             {parceiroId !== "none" && (
                                                 <div className="text-xs text-gray-500 mt-1">
                                                     Selecionado: {parceiros.find(p => p.id === parceiroId)?.nome ?? "—"}

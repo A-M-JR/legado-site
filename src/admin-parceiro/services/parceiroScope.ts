@@ -112,3 +112,8 @@ export async function mapaNomesPacientes(parceiroId: string): Promise<Map<string
     const pacientes = await listPacientes(parceiroId);
     return new Map(pacientes.map((p) => [p.titularId, p.nome]));
 }
+
+/** Opções para o Combobox de pacientes: nome, com o e-mail embaixo para separar homônimos. */
+export function opcoesDePacientes(pacientes: readonly PacienteResumo[]): { value: string; label: string; descricao?: string }[] {
+    return pacientes.map((p) => ({ value: p.titularId, label: p.nome, descricao: p.email || undefined }));
+}

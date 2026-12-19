@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Search, UserPlus, UserCog, Mail, Building2, Shield } from "lucide-react";
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Combobox } from "@/components/ui/combobox";
 import GerenciarUsuario from "./GerenciarUsuario";
 import { toast } from "@/hooks/use-toast";
 import NovoTitularDialog from "./NovoTitularDialog";
@@ -243,20 +243,18 @@ export default function TitularesPage() {
                 </div>
 
                 {/* Filtro parceiro */}
-                <Select value={filtroParceiro} onValueChange={setFiltroParceiro}>
-                    <SelectTrigger className="w-full sm:w-[220px]">
-                        <SelectValue placeholder="Filtrar por parceiro" />
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="todos">Todos os parceiros</SelectItem>
-                        <SelectItem value="none">Sem parceiro</SelectItem>
-                        {parceiros.map((p) => (
-                            <SelectItem key={p.id} value={p.id}>
-                                {p.nome}
-                            </SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
+                <Combobox
+                    aria-label="Filtrar por parceiro"
+                    value={filtroParceiro}
+                    onChange={setFiltroParceiro}
+                    className="sm:w-[220px]"
+                    inputClassName="h-9"
+                    options={[
+                        { value: "todos", label: "Todos os parceiros" },
+                        { value: "none", label: "Sem parceiro" },
+                        ...parceiros.map((p) => ({ value: String(p.id), label: String(p.nome ?? "") })),
+                    ]}
+                />
             </div>
 
             <Card>

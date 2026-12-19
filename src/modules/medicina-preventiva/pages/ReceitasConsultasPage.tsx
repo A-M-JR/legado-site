@@ -30,6 +30,7 @@ import { dataISOParaBR, isDataISOValida } from "@/lib/masks";
 import { MiCard } from "@/modules/melhor-idade/components/MiCard";
 import { MiPageHeader } from "@/modules/melhor-idade/components/MiPageHeader";
 import { MiDatePicker } from "@/modules/melhor-idade/components/MiDatePicker";
+import { DateTimePicker } from "@/components/ui/date-picker";
 import { receitasService } from "../services/receitasService";
 import { consultasService } from "../services/consultasService";
 import { MP_RECEITAS_FOLDER, MP_STORAGE_BUCKET, isFotoValida } from "../lib/storage";
@@ -99,24 +100,6 @@ const CONSULTA_FORM_INICIAL = {
     tipo: "presencial" as ConsultaMp["tipo"],
     observacoes: "",
 };
-
-const HORAS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
-const MINUTOS = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, "0"));
-
-/** Minutos de 5 em 5, mantendo um valor antigo fora da grade (ex.: 14:18 de uma consulta já salva). */
-function minutosCom(atual: string): string[] {
-    return atual && !MINUTOS.includes(atual) ? [...MINUTOS, atual].sort() : MINUTOS;
-}
-
-/** Troca hora e/ou minuto de "yyyy-MM-ddTHH:mm"; sem data escolhida ainda, usa hoje. */
-function trocarHora(dataHora: string, hora: string | null, minuto: string | null): string {
-    const hoje = new Date();
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const data = dataHora.slice(0, 10) || `${hoje.getFullYear()}-${pad(hoje.getMonth() + 1)}-${pad(hoje.getDate())}`;
-    const h = hora ?? (dataHora.slice(11, 13) || "09");
-    const m = minuto ?? (dataHora.slice(14, 16) || "00");
-    return `${data}T${h}:${m}`;
-}
 
 export default function ReceitasConsultasPage() {
     const [receitas, setReceitas] = useState<ReceitaMp[]>([]);
@@ -879,53 +862,13 @@ export default function ReceitasConsultasPage() {
                     <form onSubmit={salvarConsulta} className="space-y-4">
                         {/* Data e hora separadas: o datetime-local do navegador no computador não tem botão de
                             confirmar e as pessoas ficavam presas no calendário. */}
-                        <div className="grid grid-cols-[1fr_auto] gap-3 items-start">
-                            <div className="space-y-1.5">
-                                <label className="text-xs font-semibold text-[#4f665a]">Data</label>
-                                <MiDatePicker
-                                    value={formConsulta.dataHora.slice(0, 10)}
-                                    onChange={(iso) =>
-                                        setFormConsulta((f) => ({
-                                            ...f,
-                                            dataHora: iso ? `${iso}T${f.dataHora.slice(11, 16) || "09:00"}` : "",
-                                        }))
-                                    }
-                                />
-                            </div>
-                            <div className="space-y-1.5">
-                                <label className="text-xs font-semibold text-[#4f665a]">Hora</label>
-                                <div className="flex items-center gap-1">
-                                    <select
-                                        aria-label="Hora"
-                                        value={formConsulta.dataHora.slice(11, 13) || "09"}
-                                        onChange={(e) =>
-                                            setFormConsulta((f) => ({ ...f, dataHora: trocarHora(f.dataHora, e.target.value, null) }))
-                                        }
-                                        className="h-10 rounded-md border border-input bg-background px-2 text-sm"
-                                    >
-                                        {HORAS.map((h) => (
-                                            <option key={h} value={h}>
-                                                {h}
-                                            </option>
-                                        ))}
-                                    </select>
-                                    <span className="font-bold text-[#4f665a]">:</span>
-                                    <select
-                                        aria-label="Minutos"
-                                        value={formConsulta.dataHora.slice(14, 16) || "00"}
-                                        onChange={(e) =>
-                                            setFormConsulta((f) => ({ ...f, dataHora: trocarHora(f.dataHora, null, e.target.value) }))
-                                        }
-                                        className="h-10 rounded-md border border-input bg-background px-2 text-sm"
-                                    >
-                                        {minutosCom(formConsulta.dataHora.slice(14, 16)).map((m) => (
-                                            <option key={m} value={m}>
-                                                {m}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-                            </div>
+                        <div className="space-y-1.5">
+                            <label className="text-xs font-semibold text-[#4f665a]">Data e hora</label>
+                            <DateTimePicker
+                                tamanho="lg"
+                                value={formConsulta.dataHora}
+                                onChange={(dataHora) => setFormConsulta((f) => ({ ...f, dataHora }))}
+                            />
                         </div>
 
                         <div className="grid grid-cols-2 gap-3">

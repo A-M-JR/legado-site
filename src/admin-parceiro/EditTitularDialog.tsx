@@ -10,6 +10,8 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
+import { hojeSP } from "@/modules/medicina-preventiva/lib/datas";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Loader2, Upload, X } from "lucide-react";
@@ -231,7 +233,7 @@ export default function EditTitularDialog({ open, onClose, titularId, refresh }:
                             </div>
                             <div>
                                 <Label>Data de Nascimento</Label>
-                                <Input type="date" value={dataNascimento ?? ""} onChange={(e) => setDataNascimento(e.target.value)} />
+                                <DatePicker aria-label="Data de nascimento" value={(dataNascimento ?? "").slice(0, 10)} max={hojeSP()} onChange={setDataNascimento} />
                             </div>
                         </div>
 

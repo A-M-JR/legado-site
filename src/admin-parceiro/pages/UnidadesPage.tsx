@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import { toast } from "@/hooks/use-toast";
 import { maskTelefone } from "@/lib/masks";
 import { unidadesService, type ParceiroConfig } from "../services/unidadesService";
 import { isParceiroAdmin, listPacientes, type PacienteResumo } from "../services/parceiroScope";
+import { Combobox } from "@/components/ui/combobox";
 import type { Unidade } from "@/modules/medicina-preventiva/types";
 
 const FORM_INICIAL = {
@@ -39,6 +40,7 @@ export default function UnidadesPage() {
         unidadePadraoId: null,
     });
     const [pacientes, setPacientes] = useState<PacienteResumo[]>([]);
+    const opcoesUnidades = useMemo(() => unidades.map((u) => ({ value: u.id, label: u.nome })), [unidades]);
     const [vinculos, setVinculos] = useState<Map<string, string | null>>(new Map());
     const [loading, setLoading] = useState(true);
     const [modalAberto, setModalAberto] = useState(false);
@@ -291,24 +293,13 @@ export default function UnidadesPage() {
                                 <label className="text-xs font-semibold text-[#4f665a]">
                                     Unidade padrão (usada quando o paciente não tem vínculo)
                                 </label>
-                                <select
+                                <Combobox
+                                    aria-label="Unidade padrão"
                                     value={config.unidadePadraoId ?? ""}
                                     disabled={!podeEditar}
-                                    onChange={(e) =>
-                                        setConfig((c) => ({
-                                            ...c,
-                                            unidadePadraoId: e.target.value || null,
-                                        }))
-                                    }
-                                    className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm"
-                                >
-                                    <option value="">Nenhuma</option>
-                                    {unidades.map((u) => (
-                                        <option key={u.id} value={u.id}>
-                                            {u.nome}
-                                        </option>
-                                    ))}
-                                </select>
+                                    onChange={(v) => setConfig((c) => ({ ...c, unidadePadraoId: v || null }))}
+                                    options={[{ value: "", label: "Nenhuma" }, ...opcoesUnidades]}
+                                />
                             </div>
 
                             {podeEditar && (
@@ -342,18 +333,14 @@ export default function UnidadesPage() {
                                         className="flex items-center justify-between gap-3 border-b border-[#f0f6f3] py-2 last:border-0"
                                     >
                                         <span className="text-sm text-[#255f4f]">{p.nome}</span>
-                                        <select
+                                        <Combobox
+                                            aria-label={`Unidade de ${p.nome}`}
                                             value={vinculos.get(p.titularId) ?? ""}
-                                            onChange={(e) => vincular(p.titularId, e.target.value)}
-                                            className="h-9 rounded-md border border-input bg-background px-2 text-xs"
-                                        >
-                                            <option value="">Unidade padrão</option>
-                                            {unidades.map((u) => (
-                                                <option key={u.id} value={u.id}>
-                                                    {u.nome}
-                                                </option>
-                                            ))}
-                                        </select>
+                                            onChange={(v) => vincular(p.titularId, v)}
+                                            options={[{ value: "", label: "Unidade padrão" }, ...opcoesUnidades]}
+                                            className="w-56 shrink-0"
+                                            inputClassName="h-9 text-xs"
+                                        />
                                     </div>
                                 ))
                             )}

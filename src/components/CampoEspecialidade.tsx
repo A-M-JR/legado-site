@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
+import { Combobox } from "@/components/ui/combobox";
 
 // Lista fixa para todos os usuários (consultas, exames e receitas). Para incluir/renomear, edite aqui.
 export const ESPECIALIDADES = [
@@ -38,6 +39,11 @@ export const ESPECIALIDADES = [
 ] as const;
 
 const OUTRA = "__outra__";
+const OPCOES = [
+    ...ESPECIALIDADES.map((esp) => ({ value: esp, label: esp })),
+    // Fica sempre no fim da lista, mesmo quando a busca não acha a especialidade.
+    { value: OUTRA, label: "Outra…", sempreVisivel: true },
+];
 
 type Props = { value: string; onChange: (valor: string) => void; className?: string; disabled?: boolean };
 
@@ -55,28 +61,22 @@ export function CampoEspecialidade({ value, onChange, className = "", disabled =
 
     return (
         <div className={`space-y-2 ${className}`}>
-            <select
+            <Combobox
+                aria-label="Especialidade"
                 disabled={disabled}
                 value={livre ? OUTRA : value}
-                onChange={(e) => {
-                    if (e.target.value === OUTRA) {
+                onChange={(v) => {
+                    if (v === OUTRA) {
                         setLivre(true);
                         onChange("");
                     } else {
                         setLivre(false);
-                        onChange(e.target.value);
+                        onChange(v);
                     }
                 }}
-                className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm disabled:opacity-50"
-            >
-                <option value="">Selecione</option>
-                {ESPECIALIDADES.map((esp) => (
-                    <option key={esp} value={esp}>
-                        {esp}
-                    </option>
-                ))}
-                <option value={OUTRA}>Outra…</option>
-            </select>
+                placeholder="Selecione ou digite para buscar"
+                options={OPCOES}
+            />
             {livre && (
                 <Input disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} placeholder="Qual especialidade?" autoFocus={!disabled} />
             )}

@@ -1,5 +1,5 @@
 // src/admin-parceiro/ParceiroLayout.tsx
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Outlet, useNavigate, useLocation } from "react-router-dom";
 import {
     Sidebar,
@@ -37,6 +37,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 import logoPadrao from "@/assets/logo-ilc.png";
 import { ParceiroNotificacoesBell } from "./components/ParceiroNotificacoesBell";
+import { Combobox } from "@/components/ui/combobox";
 import {
     definirParceiroDoMaster,
     ehAdminMaster,
@@ -141,6 +142,7 @@ export default function ParceiroLayout() {
     // Admin master: escolhe qual parceiro ver/editar (contexto gravado no servidor).
     const [isMaster, setIsMaster] = useState(false);
     const [parceirosOpcoes, setParceirosOpcoes] = useState<ParceiroOpcao[]>([]);
+    const opcoesParceiros = useMemo(() => parceirosOpcoes.map((p) => ({ value: p.id, label: p.nome })), [parceirosOpcoes]);
     const [trocandoParceiro, setTrocandoParceiro] = useState(false);
     const [versaoContexto, setVersaoContexto] = useState(0);
 
@@ -438,20 +440,16 @@ export default function ParceiroLayout() {
 
                         <div className="flex items-center gap-3">
                             {isMaster && (
-                                <select
+                                <Combobox
                                     aria-label="Parceiro visualizado"
                                     value={parceiroProfile?.parceiro_id ?? ""}
                                     disabled={trocandoParceiro || loading}
-                                    onChange={(e) => trocarParceiro(e.target.value || null)}
-                                    className="h-9 max-w-[14rem] rounded-md border border-[#c2e1d4] bg-white px-2 text-sm text-[#255f4f] focus:outline-none focus:ring-2 focus:ring-[#5ba58c]"
-                                >
-                                    <option value="">Escolha o parceiro…</option>
-                                    {parceirosOpcoes.map((p) => (
-                                        <option key={p.id} value={p.id}>
-                                            {p.nome}
-                                        </option>
-                                    ))}
-                                </select>
+                                    onChange={(v) => trocarParceiro(v || null)}
+                                    placeholder="Escolha o parceiro…"
+                                    options={opcoesParceiros}
+                                    className="w-56 max-w-[14rem]"
+                                    inputClassName="h-9 border-[#c2e1d4] bg-white text-[#255f4f] focus-visible:ring-2 focus-visible:ring-[#5ba58c]"
+                                />
                             )}
                             <ParceiroNotificacoesBell
                                 key={parceiroProfile?.parceiro_id ?? "sem-parceiro"}
@@ -481,20 +479,16 @@ export default function ParceiroLayout() {
                                     <p className="mt-1 mb-4 text-sm text-[#6b8c7d]">
                                         Selecione a clínica ou parceiro cujo painel você quer abrir.
                                     </p>
-                                    <select
+                                    <Combobox
                                         aria-label="Escolher parceiro"
                                         value=""
                                         disabled={trocandoParceiro}
-                                        onChange={(e) => e.target.value && trocarParceiro(e.target.value)}
-                                        className="h-10 w-full rounded-md border border-[#c2e1d4] bg-white px-3 text-sm text-[#255f4f] focus:outline-none focus:ring-2 focus:ring-[#5ba58c]"
-                                    >
-                                        <option value="">Escolha o parceiro…</option>
-                                        {parceirosOpcoes.map((p) => (
-                                            <option key={p.id} value={p.id}>
-                                                {p.nome}
-                                            </option>
-                                        ))}
-                                    </select>
+                                        onChange={(v) => v && trocarParceiro(v)}
+                                        placeholder="Digite o nome do parceiro…"
+                                        options={opcoesParceiros}
+                                        className="text-left"
+                                        inputClassName="border-[#c2e1d4] bg-white text-[#255f4f] focus-visible:ring-2 focus-visible:ring-[#5ba58c]"
+                                    />
                                 </div>
                             ) : (
                                 <Outlet

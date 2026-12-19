@@ -17,6 +17,7 @@ import {
     type Homenageado,
 } from "@/lib/notaFalecimento";
 import { useVoltar } from "@/hooks/use-voltar";
+import { DatePicker } from "@/components/ui/date-picker";
 
 const MAX_CERIMONIAS = 6;
 // Limites pensados no espaço do PDF A4 e do card do WhatsApp (api/og.ts).
@@ -299,11 +300,12 @@ export default function EditarNotaFalecimentoPage() {
                         <div className="grid grid-cols-2 gap-3">
                             <div>
                                 <label className="legado-form-label text-base">Data</label>
-                                <input
-                                    className="legado-input text-base"
-                                    type="date"
+                                <DatePicker
+                                    tamanho="livre"
+                                    aria-label="Data da cerimônia"
+                                    inputClassName="legado-input text-base"
                                     value={c.data ?? ""}
-                                    onChange={(e) => atualizarCerimonia(i, "data", e.target.value)}
+                                    onChange={(iso) => atualizarCerimonia(i, "data", iso)}
                                 />
                             </div>
                             <div>

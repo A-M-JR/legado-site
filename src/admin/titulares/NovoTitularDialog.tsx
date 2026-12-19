@@ -10,8 +10,10 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
+import { hojeSP } from "@/modules/medicina-preventiva/lib/datas";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Combobox } from "@/components/ui/combobox";
 
 import { Separator } from "@/components/ui/separator";
 import { Loader2, Upload, X, Eye, EyeOff } from "lucide-react";
@@ -395,10 +397,11 @@ export default function NovoTitularDialog({ open, onClose, refresh }: NovoTitula
                     {/* Data de Nascimento */}
                     <div>
                         <Label>Data de Nascimento *</Label>
-                        <Input
-                            type="date"
+                        <DatePicker
+                            aria-label="Data de nascimento"
                             value={dataNascimento}
-                            onChange={(e) => setDataNascimento(e.target.value)}
+                            max={hojeSP()}
+                            onChange={setDataNascimento}
                         />
                     </div>
 
@@ -441,19 +444,16 @@ export default function NovoTitularDialog({ open, onClose, refresh }: NovoTitula
                     {/* Parceiro */}
                     <div>
                         <Label>Parceiro (opcional)</Label>
-                        <Select value={parceiroId} onValueChange={setParceiroId}>
-                            <SelectTrigger>
-                                <SelectValue placeholder="Selecione um parceiro" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="none">Nenhum</SelectItem>
-                                {parceiros.map((p) => (
-                                    <SelectItem key={p.id} value={p.id}>
-                                        {p.nome}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
+                        <Combobox
+                            aria-label="Parceiro"
+                            value={parceiroId}
+                            onChange={setParceiroId}
+                            placeholder="Digite o nome do parceiro"
+                            options={[
+                                { value: "none", label: "Nenhum" },
+                                ...parceiros.map((p) => ({ value: String(p.id), label: String(p.nome ?? "") })),
+                            ]}
+                        />
                     </div>
 
 

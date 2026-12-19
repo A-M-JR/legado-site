@@ -3,6 +3,7 @@ import { useOutletContext } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DateTimePicker } from "@/components/ui/date-picker";
 import { Textarea } from "@/components/ui/textarea";
 import {
     Table,
@@ -22,7 +23,8 @@ import {
 import { CalendarPlus, Loader2, Pencil, CalendarClock, Trash2 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { agendaParceiroService } from "../services/agendaService";
-import { listPacientes, type PacienteResumo } from "../services/parceiroScope";
+import { listPacientes, opcoesDePacientes, type PacienteResumo } from "../services/parceiroScope";
+import { Combobox } from "@/components/ui/combobox";
 import { unidadesService } from "../services/unidadesService";
 import { fmtDataHora, isoParaInputLocal, inputLocalParaIso } from "@/modules/medicina-preventiva/lib/datas";
 import type {
@@ -105,6 +107,11 @@ export default function AgendaPage() {
     const pacienteSelecionado = useMemo(
         () => pacientes.find((p) => p.titularId === form.titularId) ?? null,
         [pacientes, form.titularId]
+    );
+    const opcoesPacientes = useMemo(() => opcoesDePacientes(pacientes), [pacientes]);
+    const opcoesUnidades = useMemo(
+        () => [{ value: "", label: "Sem unidade" }, ...unidades.map((u) => ({ value: u.id, label: u.nome }))],
+        [unidades]
     );
 
     async function abrirNova() {
@@ -233,18 +240,12 @@ export default function AgendaPage() {
                     <CardTitle className="text-base text-[#255f4f]">Filtros</CardTitle>
                 </CardHeader>
                 <CardContent className="grid gap-3 sm:grid-cols-3">
-                    <select
+                    <Combobox
+                        aria-label="Filtrar por paciente"
                         value={filtroPaciente}
-                        onChange={(e) => setFiltroPaciente(e.target.value)}
-                        className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-                    >
-                        <option value="todos">Todos os pacientes</option>
-                        {pacientes.map((p) => (
-                            <option key={p.titularId} value={p.titularId}>
-                                {p.nome}
-                            </option>
-                        ))}
-                    </select>
+                        onChange={setFiltroPaciente}
+                        options={[{ value: "todos", label: "Todos os pacientes" }, ...opcoesPacientes]}
+                    />
 
                     <select
                         value={filtroStatus}
@@ -381,20 +382,15 @@ export default function AgendaPage() {
                     <form onSubmit={salvar} className="space-y-4">
                         <div className="space-y-1.5">
                             <label className="text-xs font-semibold text-[#4f665a]">Paciente</label>
-                            <select
+                            <Combobox
+                                aria-label="Paciente"
                                 value={form.titularId}
-                                onChange={(e) => selecionarPaciente(e.target.value)}
+                                onChange={selecionarPaciente}
                                 disabled={!!editandoId}
-                                className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
                                 required
-                            >
-                                <option value="">Selecione o paciente</option>
-                                {pacientes.map((p) => (
-                                    <option key={p.titularId} value={p.titularId}>
-                                        {p.nome}
-                                    </option>
-                                ))}
-                            </select>
+                                placeholder="Digite o nome do paciente"
+                                options={opcoesPacientes}
+                            />
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -402,12 +398,9 @@ export default function AgendaPage() {
                                 <label className="text-xs font-semibold text-[#4f665a]">
                                     Data e hora
                                 </label>
-                                <Input
-                                    type="datetime-local"
+                                <DateTimePicker
                                     value={form.dataHoraLocal}
-                                    onChange={(e) =>
-                                        setForm((f) => ({ ...f, dataHoraLocal: e.target.value }))
-                                    }
+                                    onChange={(v) => setForm((f) => ({ ...f, dataHoraLocal: v }))}
                                     required
                                 />
                             </div>
@@ -461,20 +454,12 @@ export default function AgendaPage() {
                                 <label className="text-xs font-semibold text-[#4f665a]">
                                     Unidade
                                 </label>
-                                <select
+                                <Combobox
+                                    aria-label="Unidade"
                                     value={form.unidadeId}
-                                    onChange={(e) =>
-                                        setForm((f) => ({ ...f, unidadeId: e.target.value }))
-                                    }
-                                    className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm"
-                                >
-                                    <option value="">Sem unidade</option>
-                                    {unidades.map((u) => (
-                                        <option key={u.id} value={u.id}>
-                                            {u.nome}
-                                        </option>
-                                    ))}
-                                </select>
+                                    onChange={(v) => setForm((f) => ({ ...f, unidadeId: v }))}
+                                    options={opcoesUnidades}
+                                />
                             </div>
                             <div className="space-y-1.5">
                                 <label className="text-xs font-semibold text-[#4f665a]">
