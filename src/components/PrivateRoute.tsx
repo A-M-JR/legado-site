@@ -235,8 +235,12 @@ export default function PrivateRoute({ allowedRoles }: PrivateRouteProps) {
                 // - NÃO deixar a checagem genérica de "/admin" bloquear o "/admin-parceiro"
                 // -------------------------------------
 
-                // Se o caminho for de painel parceiro, só parceiro_admin pode acessar
-                if ((path.startsWith("/parceiro") || path.startsWith("/admin-parceiro")) && !ehEquipeParceiro(profile.role)) {
+                // Painel parceiro: equipe da clínica, ou admin master (escolhe o parceiro lá dentro).
+                if (
+                    (path.startsWith("/parceiro") || path.startsWith("/admin-parceiro")) &&
+                    !ehEquipeParceiro(profile.role) &&
+                    profile.role !== "admin_master"
+                ) {
                     return navigate("/bloqueado", { replace: true, state: { status: "bloqueado" } });
                 }
 

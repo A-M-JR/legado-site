@@ -22,6 +22,7 @@ import {
     LayoutDashboard,
     ChevronRight,
     Puzzle,
+    Stethoscope,
 } from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -50,6 +51,12 @@ const menuItems = [
         title: "Configurações",
         icon: Settings,
         path: "/admin/configuracoes",
+    },
+    {
+        title: "Painel Parceiro",
+        icon: Stethoscope,
+        path: "/admin-parceiro",
+        external: true,
     },
     {
         title: "Visualizar Módulos",

@@ -35,12 +35,41 @@ export async function getParceiroScope(): Promise<ParceiroScope | null> {
         .eq("auth_id", user.id)
         .maybeSingle();
 
+    // Admin master no Painel Parceiro: age como admin do parceiro escolhido
+    // (contexto gravado no servidor; ver migration 041).
+    if (ehAdminMaster(data?.role)) {
+        cache = {
+            parceiroId: await parceiroDoMaster(),
+            authId: user.id,
+            role: "parceiro_admin",
+        };
+        return cache;
+    }
+
     cache = {
         parceiroId: data?.parceiro_id ?? null,
         authId: user.id,
         role: String(data?.role ?? ""),
     };
     return cache;
+}
+
+export function ehAdminMaster(role?: string | null): boolean {
+    return role === "admin_master" || role === "admin";
+}
+
+/** Parceiro que o admin master está vendo no Painel Parceiro (null se nenhum ou vencido). */
+export async function parceiroDoMaster(): Promise<string | null> {
+    const { data, error } = await supabase.rpc("mp_parceiro_do_master");
+    if (error) return null;
+    return (data as string | null) ?? null;
+}
+
+/** Admin master escolhe (ou limpa, com null) o parceiro que vai ver e editar. */
+export async function definirParceiroDoMaster(parceiroId: string | null): Promise<void> {
+    const { error } = await supabase.rpc("mp_master_definir_parceiro", { p_parceiro_id: parceiroId });
+    limparParceiroScope();
+    if (error) throw error;
 }
 
 export function isParceiroAdmin(role?: string | null): boolean {

@@ -29,13 +29,20 @@ import {
     Pill,
     Megaphone,
     Scissors,
+    ArrowLeft,
+    ShieldCheck,
 } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 import logoPadrao from "@/assets/logo-ilc.png";
 import { ParceiroNotificacoesBell } from "./components/ParceiroNotificacoesBell";
-import { limparParceiroScope } from "./services/parceiroScope";
+import {
+    definirParceiroDoMaster,
+    ehAdminMaster,
+    limparParceiroScope,
+    parceiroDoMaster,
+} from "./services/parceiroScope";
 import { esquecerAparelho } from "@/lib/push";
 
 type MenuItem = {
@@ -122,6 +129,8 @@ interface ParceiroProfile {
     role: string | null;
 }
 
+type ParceiroOpcao = { id: string; nome: string };
+
 export default function ParceiroLayout() {
     const navigate = useNavigate();
     const location = useLocation();
@@ -129,6 +138,11 @@ export default function ParceiroLayout() {
     const [parceiroProfile, setParceiroProfile] = useState<ParceiroProfile | null>(null);
     const [moduloPreventivaAtivo, setModuloPreventivaAtivo] = useState(false);
     const [loading, setLoading] = useState(true);
+    // Admin master: escolhe qual parceiro ver/editar (contexto gravado no servidor).
+    const [isMaster, setIsMaster] = useState(false);
+    const [parceirosOpcoes, setParceirosOpcoes] = useState<ParceiroOpcao[]>([]);
+    const [trocandoParceiro, setTrocandoParceiro] = useState(false);
+    const [versaoContexto, setVersaoContexto] = useState(0);
 
     useEffect(() => {
         async function loadParceiroData() {
@@ -173,12 +187,29 @@ export default function ParceiroLayout() {
                     return;
                 }
 
+                // Admin master: o parceiro vem do contexto escolhido no seletor, e ele
+                // age como admin desse parceiro (a RLS garante o mesmo escopo).
+                const master = ehAdminMaster(perfilApp?.role);
+                setIsMaster(master);
+                let parceiroAtivo: string | null = perfilApp?.parceiro_id ?? null;
+                let roleAtiva: string | null = perfilApp?.role ?? null;
+                if (master) {
+                    const { data: lista } = await supabase
+                        .from("parceiros")
+                        .select("id, nome")
+                        .order("nome");
+                    setParceirosOpcoes((lista as ParceiroOpcao[] | null) ?? []);
+                    parceiroAtivo = await parceiroDoMaster();
+                    roleAtiva = "parceiro_admin";
+                }
+                setModuloPreventivaAtivo(false);
+
                 // Módulos contratados (gate das telas de Medicina Preventiva)
-                if (perfilApp?.parceiro_id) {
+                if (parceiroAtivo) {
                     const { data: modulosDoParceiro } = await supabase
                         .from("parceiro_modulos")
                         .select("habilitado, modulos(nome, slug)")
-                        .eq("parceiro_id", perfilApp.parceiro_id)
+                        .eq("parceiro_id", parceiroAtivo)
                         .eq("habilitado", true);
 
                     setModuloPreventivaAtivo(
@@ -191,22 +222,22 @@ export default function ParceiroLayout() {
                 }
 
                 // Se tem parceiro_id, buscar dados do parceiro (nome + logo_url)
-                if (perfilApp?.parceiro_id) {
+                if (parceiroAtivo) {
                     // Selecionar somente colunas que existem na tabela 'parceiros'
                     const { data: dadosParceiro, error: dadosErr } = await supabase
                         .from("parceiros")
                         .select("nome, logo_url")
-                        .eq("id", perfilApp.parceiro_id)
+                        .eq("id", parceiroAtivo)
                         .maybeSingle();
 
                     if (dadosErr) {
                         console.error("Erro query parceiros:", dadosErr);
                         setParceiroProfile({
-                            nome: perfilApp?.parceiro_id ? "Parceiro" : "Acesso Administrativo",
+                            nome: "Parceiro",
                             email: user.email || null,
                             logo_url: null,
-                            parceiro_id: perfilApp?.parceiro_id || null,
-                            role: perfilApp?.role || null,
+                            parceiro_id: parceiroAtivo,
+                            role: roleAtiva,
                         });
                     } else {
                         setParceiroProfile({
@@ -214,8 +245,8 @@ export default function ParceiroLayout() {
                             // email não está na tabela parceiros; usar email do auth como fallback
                             email: user.email || null,
                             logo_url: dadosParceiro?.logo_url || null,
-                            parceiro_id: perfilApp.parceiro_id,
-                            role: perfilApp.role || null,
+                            parceiro_id: parceiroAtivo,
+                            role: roleAtiva,
                         });
                     }
                 } else {
@@ -225,7 +256,7 @@ export default function ParceiroLayout() {
                         email: user.email || null,
                         logo_url: null,
                         parceiro_id: null,
-                        role: perfilApp?.role || null,
+                        role: roleAtiva,
                     });
                 }
             } catch (err) {
@@ -243,9 +274,32 @@ export default function ParceiroLayout() {
         }
 
         loadParceiroData();
-    }, []);
+    }, [versaoContexto]);
+
+    const trocarParceiro = async (parceiroId: string | null) => {
+        setTrocandoParceiro(true);
+        try {
+            await definirParceiroDoMaster(parceiroId);
+            setVersaoContexto((v) => v + 1);
+        } catch (err) {
+            console.error("Erro ao trocar parceiro:", err);
+        } finally {
+            setTrocandoParceiro(false);
+        }
+    };
+
+    const voltarAoAdmin = async () => {
+        // Encerra o "ver como parceiro" para não afetar o uso do app como paciente.
+        try {
+            await definirParceiroDoMaster(null);
+        } catch (err) {
+            console.error("Erro ao limpar contexto do parceiro:", err);
+        }
+        navigate("/admin/dashboard");
+    };
 
     const handleLogout = async () => {
+        if (isMaster) await definirParceiroDoMaster(null).catch(() => undefined);
         limparParceiroScope();
         // Este aparelho para de receber avisos de quem saiu.
         await esquecerAparelho();
@@ -298,7 +352,7 @@ export default function ParceiroLayout() {
                                     {nomeExibicao}
                                 </h2>
                                 <p className="text-[10px] font-semibold text-[#5ba58c] uppercase tracking-[0.25em] mt-1">
-                                    {isOperador ? "Operador" : "Painel Parceiro"}
+                                    {isMaster ? "Admin Master" : isOperador ? "Operador" : "Painel Parceiro"}
                                 </p>
                             </div>
                         </div>
@@ -355,6 +409,15 @@ export default function ParceiroLayout() {
                                 <p className="text-xs text-[#6b8c7d] truncate">{parceiroProfile?.email || ""}</p>
                             </div>
                         </div>
+                        {isMaster && (
+                            <button
+                                onClick={voltarAoAdmin}
+                                className="flex items-center gap-2 px-3 py-2 mb-1 text-sm font-semibold text-[#255f4f] hover:bg-[#e3f1eb] rounded-md transition-all w-full group"
+                            >
+                                <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-1" />
+                                Voltar ao Admin
+                            </button>
+                        )}
                         <button
                             onClick={handleLogout}
                             className="flex items-center gap-2 px-3 py-2 text-sm font-semibold text-[#885555] hover:text-[#b91c1c] hover:bg-[#fee2e2] rounded-md transition-all w-full group"
@@ -374,16 +437,71 @@ export default function ParceiroLayout() {
                         </div>
 
                         <div className="flex items-center gap-3">
-                            <ParceiroNotificacoesBell parceiroId={parceiroProfile?.parceiro_id ?? null} />
-                            <span className="text-[10px] font-bold text-[#166534] bg-[#bbf7d0] px-3 py-1 rounded-full uppercase tracking-widest">
-                                {isOperador ? "Operador" : "Painel Parceiro"}
+                            {isMaster && (
+                                <select
+                                    aria-label="Parceiro visualizado"
+                                    value={parceiroProfile?.parceiro_id ?? ""}
+                                    disabled={trocandoParceiro || loading}
+                                    onChange={(e) => trocarParceiro(e.target.value || null)}
+                                    className="h-9 max-w-[14rem] rounded-md border border-[#c2e1d4] bg-white px-2 text-sm text-[#255f4f] focus:outline-none focus:ring-2 focus:ring-[#5ba58c]"
+                                >
+                                    <option value="">Escolha o parceiro…</option>
+                                    {parceirosOpcoes.map((p) => (
+                                        <option key={p.id} value={p.id}>
+                                            {p.nome}
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
+                            <ParceiroNotificacoesBell
+                                key={parceiroProfile?.parceiro_id ?? "sem-parceiro"}
+                                parceiroId={parceiroProfile?.parceiro_id ?? null}
+                            />
+                            <span className="hidden md:inline text-[10px] font-bold text-[#166534] bg-[#bbf7d0] px-3 py-1 rounded-full uppercase tracking-widest">
+                                {isMaster ? "Master" : isOperador ? "Operador" : "Painel Parceiro"}
                             </span>
                         </div>
                     </header>
 
                     <div className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8 custom-scrollbar">
                         <div className="max-w-7xl mx-auto animate-in fade-in duration-500">
-                            <Outlet context={{ userProfile: parceiroProfile }} />
+                            {isMaster && !loading && parceiroProfile?.parceiro_id && (
+                                <div className="mb-4 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+                                    <ShieldCheck className="h-4 w-4 shrink-0" />
+                                    <span>
+                                        Você está no painel de <strong>{parceiroProfile.nome}</strong> como admin master.
+                                        Alterações feitas aqui valem para este parceiro.
+                                    </span>
+                                </div>
+                            )}
+                            {isMaster && !loading && !parceiroProfile?.parceiro_id ? (
+                                <div className="mx-auto mt-10 max-w-md rounded-2xl border border-[#d1e5dc] bg-white p-6 text-center shadow-sm">
+                                    <ShieldCheck className="mx-auto mb-3 h-8 w-8 text-[#5ba58c]" />
+                                    <h2 className="text-lg font-semibold text-[#255f4f]">Escolha um parceiro</h2>
+                                    <p className="mt-1 mb-4 text-sm text-[#6b8c7d]">
+                                        Selecione a clínica ou parceiro cujo painel você quer abrir.
+                                    </p>
+                                    <select
+                                        aria-label="Escolher parceiro"
+                                        value=""
+                                        disabled={trocandoParceiro}
+                                        onChange={(e) => e.target.value && trocarParceiro(e.target.value)}
+                                        className="h-10 w-full rounded-md border border-[#c2e1d4] bg-white px-3 text-sm text-[#255f4f] focus:outline-none focus:ring-2 focus:ring-[#5ba58c]"
+                                    >
+                                        <option value="">Escolha o parceiro…</option>
+                                        {parceirosOpcoes.map((p) => (
+                                            <option key={p.id} value={p.id}>
+                                                {p.nome}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            ) : (
+                                <Outlet
+                                    key={isMaster ? parceiroProfile?.parceiro_id ?? "sem-parceiro" : "parceiro"}
+                                    context={{ userProfile: parceiroProfile }}
+                                />
+                            )}
                         </div>
                     </div>
                 </main>

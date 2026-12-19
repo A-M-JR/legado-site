@@ -167,8 +167,8 @@ export default function AdminDashboard() {
                 });
 
                 // 5) Buscar Logins Recentes (últimos 6)
-                // Se você tem relacionamento entre login_logs.parceiro_id -> parceiros.id,
-                // o select com "parceiros ( nome )" trará o nome do parceiro.
+                // login_logs não tem FK para parceiros: embutir "parceiros ( nome )" faz o
+                // PostgREST recusar a consulta inteira (PGRST200). O nome vem numa 2ª busca.
                 const { data: logsData, error: logsError } = await supabase
                     .from("login_logs")
                     .select(
@@ -181,8 +181,7 @@ export default function AdminDashboard() {
               parceiro_id,
               usuario_nome,
               usuario_email,
-              usuario_role,
-              parceiros ( nome )
+              usuario_role
             `
                     )
                     .order("login_at", { ascending: false })
@@ -192,6 +191,23 @@ export default function AdminDashboard() {
                     console.error("Erro ao buscar logs de login:", logsError);
                 } else {
                     let logs = (logsData as LoginLog[]) || [];
+
+                    const idsParceiro = [
+                        ...new Set(logs.map((log) => log.parceiro_id).filter((id): id is string => !!id)),
+                    ];
+                    if (idsParceiro.length > 0) {
+                        const { data: parceirosLog } = await supabase
+                            .from("parceiros")
+                            .select("id, nome")
+                            .in("id", idsParceiro);
+                        const nomes = new Map<string, string>(
+                            (parceirosLog || []).map((p: { id: string; nome: string }) => [p.id, p.nome])
+                        );
+                        logs = logs.map((log) => {
+                            const nome = log.parceiro_id ? nomes.get(log.parceiro_id) : undefined;
+                            return nome ? { ...log, parceiros: { nome } } : log;
+                        });
+                    }
 
                     const precisaEnriquecer = logs.some(
                         (log) => !log.usuario_nome && log.auth_id
