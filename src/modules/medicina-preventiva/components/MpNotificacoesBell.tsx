@@ -9,6 +9,7 @@ import {
     CalendarCheck,
     Sparkles,
     CheckCheck,
+    Scissors,
 } from "lucide-react";
 import clsx from "clsx";
 import {
@@ -32,6 +33,7 @@ const ICONES: Record<MpNotificacaoTipo, typeof Bell> = {
     receita: Pill,
     rotina: CalendarCheck,
     sistema: Sparkles,
+    cirurgia: Scissors,
 };
 
 const CORES: Record<MpNotificacaoTipo, string> = {
@@ -41,6 +43,7 @@ const CORES: Record<MpNotificacaoTipo, string> = {
     receita: "bg-violet-50 text-violet-600",
     rotina: "bg-amber-50 text-amber-600",
     sistema: "bg-[#e3f1eb] text-[#5ba58c]",
+    cirurgia: "bg-indigo-50 text-indigo-600",
 };
 
 export function MpNotificacoesBell() {

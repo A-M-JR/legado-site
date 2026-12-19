@@ -139,7 +139,63 @@ export type MpNotificacaoTipo =
     | "sintoma"
     | "receita"
     | "rotina"
-    | "sistema";
+    | "sistema"
+    | "cirurgia";
+
+export type CirurgiaStatus =
+    | "indicada"
+    | "agendada"
+    | "realizada"
+    | "alta"
+    | "concluida"
+    | "cancelada";
+
+export interface CirurgiaMp {
+    id: string;
+    titularId: string;
+    authId: string | null;
+    parceiroId: string;
+    unidadeId: string | null;
+    procedimento: string;
+    cirurgiao: string;
+    hospital: string;
+    /** ISO; null enquanto a data não foi marcada. */
+    dataCirurgia: string | null;
+    orientacaoJejum: string;
+    observacoes: string;
+    status: CirurgiaStatus;
+    dataAlta: string | null;
+    criadoEm: string;
+    pacienteNome?: string;
+}
+
+export type EtapaCirurgiaTipo =
+    | "guia"
+    | "avaliacao_cardiologica"
+    | "avaliacao_anestesica"
+    | "exames"
+    | "outro";
+
+export interface EtapaOpcao {
+    id: string;
+    label: string;
+    concluida: boolean;
+}
+
+export interface EtapaCirurgia {
+    id: string;
+    cirurgiaId: string;
+    titularId: string;
+    tipo: EtapaCirurgiaTipo;
+    titulo: string;
+    descricao: string;
+    opcoes: EtapaOpcao[];
+    resposta: string | null;
+    respostaLabel: string | null;
+    respondidoEm: string | null;
+    concluida: boolean;
+    ordem: number;
+}
 
 export interface MpNotificacao {
     id: string;

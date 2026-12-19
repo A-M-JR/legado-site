@@ -28,6 +28,7 @@ import {
     BellRing,
     Pill,
     Megaphone,
+    Scissors,
 } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -53,6 +54,12 @@ const menuItems: MenuItem[] = [
         title: "Agenda",
         icon: CalendarClock,
         path: "/admin-parceiro/agenda",
+        moduloPreventiva: true,
+    },
+    {
+        title: "Cirurgias",
+        icon: Scissors,
+        path: "/admin-parceiro/cirurgias",
         moduloPreventiva: true,
     },
     {

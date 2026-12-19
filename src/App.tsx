@@ -72,6 +72,8 @@ const ParceiroReceitasPage = lazyComRecarga(() => import('./admin-parceiro/pages
 const ParceiroCampanhasPage = lazyComRecarga(() => import('./admin-parceiro/pages/CampanhasPage'))
 const ParceiroUnidadesPage = lazyComRecarga(() => import('./admin-parceiro/pages/UnidadesPage'))
 const ParceiroEquipePage = lazyComRecarga(() => import('./admin-parceiro/pages/EquipePage'))
+const ParceiroCirurgiasPage = lazyComRecarga(() => import('./admin-parceiro/pages/CirurgiasPage'))
+const MpCirurgiaPage = lazyComRecarga(() => import('./modules/medicina-preventiva/pages/CirurgiaPage'))
 
 // Erro numa tela mostra "Tentar de novo" em vez de tela branca; trocar de rota limpa o erro.
 function TelaComProtecao({ children }: { children: React.ReactNode }) {
@@ -130,6 +132,7 @@ export default function App() {
               <Route index element={<Navigate to="dashboard" replace />} />
               <Route path="dashboard" element={<AdminParceiroDashboard />} />
               <Route path="agenda" element={<ParceiroAgendaPage />} />
+              <Route path="cirurgias" element={<ParceiroCirurgiasPage />} />
               <Route path="sintomas" element={<ParceiroSintomasPage />} />
               <Route path="sintomas/catalogo" element={<ParceiroCatalogoSintomasPage />} />
               <Route path="exames" element={<ParceiroExamesPage />} />
@@ -142,6 +145,7 @@ export default function App() {
 
             <Route path="/medicina-preventiva" element={<MpLayout />}>
               <Route index element={<MpHomePage />} />
+              <Route path="cirurgia" element={<MpCirurgiaPage />} />
               <Route path="minha-rotina" element={<MpRotinaPage />} />
               <Route path="receitas-consultas" element={<MpReceitasConsultasPage />} />
               <Route path="exames-laudos" element={<MpExamesPage />} />

@@ -228,3 +228,21 @@ export async function tipoDoParceiro(): Promise<string | null> {
         .maybeSingle();
     return (data?.tipo as string | null) ?? null;
 }
+
+export type MarcaClinica = { nome: string; logoUrl: string | null };
+
+/** Nome e logo da clínica do paciente, para o cabeçalho do módulo; null se não houver clínica. */
+export async function getMarcaClinica(): Promise<MarcaClinica | null> {
+    const scope = await getMpScope();
+    if (!scope?.parceiroId) return null;
+    const { data } = await supabase
+        .from("parceiros")
+        .select("nome, logo_url")
+        .eq("id", scope.parceiroId)
+        .maybeSingle();
+    if (!data) return null;
+    return {
+        nome: String(data.nome ?? ""),
+        logoUrl: data.logo_url ? String(data.logo_url) : null,
+    };
+}

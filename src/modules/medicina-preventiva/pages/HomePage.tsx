@@ -10,6 +10,7 @@ import {
     ChevronRight,
     CalendarX,
     Megaphone,
+    Scissors,
 } from "lucide-react";
 import { MiCard } from "@/modules/melhor-idade/components/MiCard";
 import { MiPageHeader } from "@/modules/melhor-idade/components/MiPageHeader";
@@ -19,8 +20,9 @@ import { examesService } from "../services/examesService";
 import { receitasService } from "../services/receitasService";
 import { campanhasService, type CampanhaPaciente } from "../services/campanhasService";
 import { getNomePaciente } from "../services/mpScope";
+import { cirurgiaService, CIRURGIA_STATUS_LABEL, etapasPendentes } from "../services/cirurgiaService";
 import { fmtDataHora, fmtDiaSemana, fmtHora, rotuloRelativo } from "../lib/datas";
-import type { ConsultaMp, ExameMp, RotinaItem } from "../types";
+import type { CirurgiaMp, ConsultaMp, EtapaCirurgia, ExameMp, RotinaItem } from "../types";
 import { linkExterno } from "@/lib/abrirLink";
 
 const TIPO_LABEL: Record<ConsultaMp["tipo"], string> = {
@@ -38,6 +40,8 @@ export default function MpHomePage() {
     const [exames, setExames] = useState<ExameMp[]>([]);
     const [receitasAtivas, setReceitasAtivas] = useState(0);
     const [campanhas, setCampanhas] = useState<CampanhaPaciente[]>([]);
+    const [cirurgia, setCirurgia] = useState<CirurgiaMp | null>(null);
+    const [etapasCirurgia, setEtapasCirurgia] = useState<EtapaCirurgia[]>([]);
 
     useEffect(() => {
         getNomePaciente().then(setNome);
@@ -50,7 +54,16 @@ export default function MpHomePage() {
             .then((r) => setReceitasAtivas(r.filter((i) => i.ativa).length))
             .catch(() => undefined);
         campanhasService.listAtivas().then(setCampanhas);
+        cirurgiaService
+            .atual()
+            .then(async (c) => {
+                setCirurgia(c);
+                if (c) setEtapasCirurgia(await cirurgiaService.etapas(c.id));
+            })
+            .catch(() => undefined);
     }, []);
+
+    const pendentesCirurgia = etapasPendentes(etapasCirurgia).length;
 
     const proxima = useMemo(() => consultasService.proxima(consultas), [consultas]);
     const rotinaPendente = useMemo(() => rotina.filter((r) => !r.feito).length, [rotina]);
@@ -131,6 +144,52 @@ export default function MpHomePage() {
                     </div>
                 </MiCard>
             ))}
+
+            {cirurgia && (
+                <MiCard
+                    variant="accent"
+                    className="p-5 sm:p-6"
+                    onClick={() => navigate("/medicina-preventiva/cirurgia")}
+                >
+                    <div className="flex items-start gap-4">
+                        <div className="shrink-0 p-3 rounded-2xl bg-indigo-500 text-white shadow-sm">
+                            <Scissors className="h-6 w-6" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#9db4aa]">
+                                    Minha cirurgia
+                                </p>
+                                <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded-full">
+                                    {CIRURGIA_STATUS_LABEL[cirurgia.status]}
+                                </span>
+                            </div>
+                            <p className="text-lg font-bold text-[#255f4f] mt-1">
+                                {cirurgia.procedimento || "Cirurgia"}
+                            </p>
+                            <p className="text-sm text-[#4f665a] mt-1">
+                                {cirurgia.dataCirurgia
+                                    ? `${fmtDataHora(cirurgia.dataCirurgia)}${cirurgia.hospital ? ` · ${cirurgia.hospital}` : ""}`
+                                    : "Data a definir"}
+                            </p>
+                            {etapasCirurgia.length > 0 && (
+                                <p
+                                    className={`text-sm font-semibold mt-2 ${
+                                        pendentesCirurgia ? "text-amber-700" : "text-emerald-700"
+                                    }`}
+                                >
+                                    {pendentesCirurgia === 0
+                                        ? "Todas as etapas concluídas"
+                                        : pendentesCirurgia === 1
+                                          ? "1 etapa aguardando sua resposta"
+                                          : `${pendentesCirurgia} etapas aguardando sua resposta`}
+                                </p>
+                            )}
+                        </div>
+                        <ChevronRight className="h-5 w-5 text-[#9db4aa] shrink-0" />
+                    </div>
+                </MiCard>
+            )}
 
             {proxima ? (
                 <MiCard

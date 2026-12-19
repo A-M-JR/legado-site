@@ -10,11 +10,12 @@ import {
     SheetDescription,
     SheetTrigger,
 } from "@/components/ui/sheet";
-import { MpBottomNav, MP_NAV_ITEMS } from "./MpBottomNav";
+import { MpBottomNav, itensDoMenu } from "./MpBottomNav";
 import { MpNotificacoesBell } from "./MpNotificacoesBell";
 import { MpConsentimentoGate } from "./MpConsentimentoGate";
-import { limparMpScope } from "../services/mpScope";
+import { getMarcaClinica, limparMpScope, type MarcaClinica } from "../services/mpScope";
 import { consentimentoService } from "../services/consentimentoService";
+import { cirurgiaService } from "../services/cirurgiaService";
 import { MP_TERMO_VERSAO } from "../lib/termo";
 import { esquecerAparelho } from "@/lib/push";
 
@@ -28,6 +29,9 @@ export default function MpLayout() {
     // null = verificando; "erro" = não deu para confirmar o aceite (rede/sessão).
     const [consentimentoOk, setConsentimentoOk] = useState<boolean | "erro" | null>(null);
     const [tentativaConsentimento, setTentativaConsentimento] = useState(0);
+    const [temCirurgia, setTemCirurgia] = useState(false);
+    const [marca, setMarca] = useState<MarcaClinica | null>(null);
+    const itensMenu = itensDoMenu(temCirurgia);
 
     useEffect(() => {
         limparMpScope();
@@ -46,6 +50,17 @@ export default function MpLayout() {
             cancelado = true;
         };
     }, [tentativaConsentimento]);
+
+    useEffect(() => {
+        if (consentimentoOk !== true) return;
+        cirurgiaService
+            .atual()
+            .then((c) => setTemCirurgia(!!c))
+            .catch(() => undefined);
+        getMarcaClinica()
+            .then(setMarca)
+            .catch(() => undefined);
+    }, [consentimentoOk]);
 
     useEffect(() => {
         async function checkModulos() {
@@ -129,7 +144,7 @@ export default function MpLayout() {
                                 </SheetDescription>
                             </SheetHeader>
                             <nav className="mt-6 space-y-1">
-                                {MP_NAV_ITEMS.map((item) => (
+                                {itensMenu.map((item) => (
                                     <NavLink
                                         key={item.path}
                                         to={item.path}
@@ -150,14 +165,32 @@ export default function MpLayout() {
                         </SheetContent>
                     </Sheet>
 
-                    <div className="flex items-center gap-2">
-                        <div className="bg-[#5ba58c] p-2 rounded-xl">
-                            <HeartPulse className="text-white h-5 w-5" />
+                    {marca?.logoUrl ? (
+                        <div className="flex items-center gap-2 min-w-0">
+                            <img
+                                src={marca.logoUrl}
+                                alt={marca.nome}
+                                className="h-10 w-10 shrink-0 object-contain"
+                            />
+                            <div className="min-w-0 leading-tight">
+                                <span className="block text-[#255f4f] font-bold text-sm sm:text-base truncate max-w-[45vw] sm:max-w-none">
+                                    {marca.nome}
+                                </span>
+                                <span className="block text-[10px] font-semibold uppercase tracking-[0.18em] text-[#9db4aa]">
+                                    Medicina Preventiva
+                                </span>
+                            </div>
                         </div>
-                        <span className="text-[#255f4f] font-bold text-lg hidden sm:inline">
-                            Medicina Preventiva
-                        </span>
-                    </div>
+                    ) : (
+                        <div className="flex items-center gap-2">
+                            <div className="bg-[#5ba58c] p-2 rounded-xl">
+                                <HeartPulse className="text-white h-5 w-5" />
+                            </div>
+                            <span className="text-[#255f4f] font-bold text-lg hidden sm:inline">
+                                Medicina Preventiva
+                            </span>
+                        </div>
+                    )}
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -187,7 +220,7 @@ export default function MpLayout() {
 
             <div className="flex flex-1 overflow-hidden">
                 <aside className="hidden md:flex w-64 lg:w-72 bg-white border-r border-[#d1e5dc] flex-col p-4 gap-1">
-                    {MP_NAV_ITEMS.map((item) => (
+                    {itensMenu.map((item) => (
                         <NavLink
                             key={item.path}
                             to={item.path}
@@ -213,7 +246,7 @@ export default function MpLayout() {
                 </main>
             </div>
 
-            <MpBottomNav />
+            <MpBottomNav itens={itensMenu} />
         </div>
     );
 }

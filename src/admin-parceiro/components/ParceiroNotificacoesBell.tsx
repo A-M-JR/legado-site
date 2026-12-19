@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, Activity, Calendar, FlaskConical, Sparkles, CheckCheck } from "lucide-react";
+import { Bell, Activity, Calendar, FlaskConical, Sparkles, CheckCheck, Scissors } from "lucide-react";
 import clsx from "clsx";
 import {
     Sheet,
@@ -23,6 +23,7 @@ const ICONES: Record<ParceiroNotificacao["tipo"], typeof Bell> = {
     consulta: Calendar,
     exame: FlaskConical,
     sistema: Sparkles,
+    cirurgia: Scissors,
 };
 
 const CORES: Record<ParceiroNotificacao["tipo"], string> = {
@@ -30,6 +31,7 @@ const CORES: Record<ParceiroNotificacao["tipo"], string> = {
     consulta: "bg-emerald-50 text-emerald-600",
     exame: "bg-blue-50 text-blue-600",
     sistema: "bg-[#e3f1eb] text-[#5ba58c]",
+    cirurgia: "bg-indigo-50 text-indigo-600",
 };
 
 export function ParceiroNotificacoesBell({ parceiroId }: { parceiroId: string | null }) {

@@ -3,7 +3,7 @@ import { getParceiroScope } from "./parceiroScope";
 
 export type ParceiroNotificacao = {
     id: string;
-    tipo: "sintoma" | "consulta" | "exame" | "sistema";
+    tipo: "sintoma" | "consulta" | "exame" | "sistema" | "cirurgia";
     titulo: string;
     descricao: string;
     link?: string;

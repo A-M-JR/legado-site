@@ -8,6 +8,7 @@ import {
     Activity,
     Users,
     LayoutGrid,
+    Scissors,
     type LucideIcon,
 } from "lucide-react";
 import clsx from "clsx";
@@ -19,14 +20,25 @@ import {
     SheetDescription,
 } from "@/components/ui/sheet";
 
-export const MP_NAV_ITEMS: {
+export type MpNavItem = {
     label: string;
     shortLabel?: string;
     path: string;
     icon: LucideIcon;
     end?: boolean;
-}[] = [
+    /** Só aparece para quem tem cirurgia em acompanhamento. */
+    somenteComCirurgia?: boolean;
+};
+
+export const MP_NAV_ITEMS: MpNavItem[] = [
     { label: "Início", path: "/medicina-preventiva", icon: Home, end: true },
+    {
+        label: "Minha cirurgia",
+        shortLabel: "Cirurgia",
+        path: "/medicina-preventiva/cirurgia",
+        icon: Scissors,
+        somenteComCirurgia: true,
+    },
     {
         label: "Minha rotina",
         shortLabel: "Rotina",
@@ -59,10 +71,14 @@ export const MP_NAV_ITEMS: {
     },
 ];
 
-const MOBILE_PRIMARY = MP_NAV_ITEMS.slice(0, 4);
-const MOBILE_EXTRA = MP_NAV_ITEMS.slice(4);
+/** Itens do menu para este paciente (sem "Minha cirurgia" se não houver cirurgia). */
+export function itensDoMenu(temCirurgia: boolean): MpNavItem[] {
+    return MP_NAV_ITEMS.filter((item) => !item.somenteComCirurgia || temCirurgia);
+}
 
-export function MpBottomNav() {
+export function MpBottomNav({ itens = itensDoMenu(false) }: { itens?: MpNavItem[] }) {
+    const MOBILE_PRIMARY = itens.slice(0, 4);
+    const MOBILE_EXTRA = itens.slice(4);
     const [maisOpen, setMaisOpen] = useState(false);
     const location = useLocation();
     const navigate = useNavigate();
