@@ -136,3 +136,25 @@ Tudo com RLS no padrão atual (`mp_can_access` / `mp_parceiro_pode_acessar`) e p
 7. Textos de cada mensagem (boas-vindas, véspera, dia, D+1, lembrete de sintomas) e orientações em PDF por procedimento.
 8. Quem da equipe cadastra a cirurgia e quem recebe os alertas (todos da equipe ou só alguns)?
 9. "Lembre de comer até tal hora": o horário de jejum é fixo por procedimento ou definido por paciente?
+
+---
+
+## 7. Status da implementação
+
+| Entrega | Situação | Onde |
+|---|---|---|
+| E1 — Base da cirurgia | ✅ feito (migration 039 aplicada) | Painel → Cirurgias · App → Minha cirurgia |
+| E2 — Régua automática | ✅ feito (migration 040) | Painel → Cirurgias → Mensagens automáticas |
+| E3 — Pós-alta e segurança | ✅ feito (migration 040) | “Já está em casa?”, Cadastro de sintomas → Sinal de alarme, Cirurgias → Configurações |
+| E4 — Pesquisas e conteúdo | ✅ feito (migration 040) | Pesquisas D+4 e D+12 na régua · Cirurgias → Vídeos e links |
+
+**Como ficou (decisões provisórias, todas editáveis pela clínica no painel):**
+- Cada mensagem da régua escolhe se conta da **cirurgia** ou da **alta** (responde a pergunta 2 sem travar).
+- Régua padrão: D-1 18h (véspera + jejum, “Li e entendi”), D0 6h (boa cirurgia, “Li e entendi”), D+1 10h (orientações + “Quero impresso”), D+1 16h (“Você já está em casa?”), D+1 da alta 10h (lembrete de registrar sintomas), D+4 10h (pesquisa de recuperação com alertas), D+12 10h (satisfação 0–10).
+- “Sim, já estou em casa” marca a cirurgia como **alta** e inicia as mensagens contadas da alta.
+- Cirurgia com data passada há 12h sai de “Data marcada” para “Realizada” sozinha (param os lembretes do pré-operatório).
+- Sinal de alarme: a clínica marca quais sintomas são alarme; o paciente vê a orientação + botões “Ligar 192” e “Ligar para a clínica”; a equipe recebe aviso **URGENTE** (push). Nenhum sintoma vem marcado de fábrica — **precisa da lista validada pelo médico**.
+- Canal de contato: WhatsApp, telefone ou ambos (vale para todo o app). Site da clínica vira botão com o nome dela em “Minha cirurgia”.
+- Pesquisa também pode ser **link externo** (ação “Abrir um link”), se a Gastro preferir o formulário dela.
+
+**Ainda depende da Gastro:** textos finais de cada mensagem e PDFs de orientação por procedimento; lista de sintomas de alarme e texto validados pelo médico; vídeos; canal de contato (telefone?); link do botão “Centro Médico GastroClínica”. WhatsApp automático continua fora do escopo (push + sino no app).

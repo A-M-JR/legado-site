@@ -29,6 +29,7 @@ function mapCatalogo(row: Record<string, unknown>): SintomaCatalogo {
         descricao: String(row.descricao ?? ""),
         categoria: String(row.categoria ?? ""),
         gravidadePadrao: (row.gravidade_padrao as SintomaCatalogo["gravidadePadrao"]) ?? "media",
+        alarme: row.alarme === true,
         ativo: row.ativo !== false,
         ordem: Number(row.ordem ?? 0),
     };
@@ -45,6 +46,7 @@ export function mapRegistro(row: Record<string, unknown>): RegistroSintoma {
         fotoUrl: row.foto_url ? String(row.foto_url) : undefined,
         status: (row.status as RegistroSintoma["status"]) ?? "novo",
         whatsappEnviado: Boolean(row.whatsapp_enviado),
+        alarme: row.alarme === true,
         unidadeId: row.unidade_id ? String(row.unidade_id) : null,
         criadoEm: String(row.created_at ?? ""),
     };

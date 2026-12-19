@@ -182,7 +182,13 @@ export default function SintomasRecebidosPage() {
             ) : (
                 <div className="grid gap-3">
                     {registrosFiltrados.map((r) => (
-                        <Card key={r.id} className={r.status === "novo" ? "border-rose-200" : ""}>
+                        <Card
+                            key={r.id}
+                            className={clsx(
+                                r.alarme && "border-2 border-rose-400 bg-rose-50/40",
+                                !r.alarme && r.status === "novo" && "border-rose-200"
+                            )}
+                        >
                             <CardHeader className="pb-2">
                                 <div className="flex items-start justify-between gap-3 flex-wrap">
                                     <CardTitle className="text-base text-[#255f4f] flex items-center gap-2">
@@ -190,6 +196,11 @@ export default function SintomasRecebidosPage() {
                                         {r.pacienteNome || "Paciente"}
                                     </CardTitle>
                                     <div className="flex items-center gap-2">
+                                        {r.alarme && (
+                                            <span className="text-[11px] font-bold px-2 py-1 rounded-full bg-rose-600 text-white">
+                                                SINAL DE ALARME
+                                            </span>
+                                        )}
                                         <span
                                             className={clsx(
                                                 "text-[11px] font-semibold px-2 py-1 rounded-full border",

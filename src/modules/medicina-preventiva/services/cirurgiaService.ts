@@ -1,10 +1,15 @@
 import { supabase } from "@/lib/supabaseClient";
 import type {
+    CirurgiaMensagem,
     CirurgiaMp,
     CirurgiaStatus,
+    ConteudoCirurgia,
     EtapaCirurgia,
     EtapaCirurgiaTipo,
     EtapaOpcao,
+    PerguntaPesquisa,
+    ReguaAcao,
+    ReguaBase,
 } from "../types";
 import { applyScope, getMpScope } from "./mpScope";
 
@@ -56,6 +61,85 @@ export function mapEtapa(row: Record<string, unknown>): EtapaCirurgia {
     };
 }
 
+export function mapPerguntas(valor: unknown): PerguntaPesquisa[] {
+    if (!Array.isArray(valor)) return [];
+    return valor
+        .filter((p): p is Record<string, unknown> => !!p && typeof p === "object")
+        .map((p) => {
+            const tipo: PerguntaPesquisa["tipo"] =
+                p.tipo === "nota" || p.tipo === "texto" ? p.tipo : "sim_nao";
+            const alerta: PerguntaPesquisa["alertaSe"] =
+                p.alerta_se === "sim" || p.alerta_se === "nao" ? p.alerta_se : undefined;
+            return {
+                id: String(p.id ?? ""),
+                texto: String(p.texto ?? ""),
+                tipo,
+                ...(tipo === "sim_nao" && alerta ? { alertaSe: alerta } : {}),
+            };
+        })
+        .filter((p) => p.id && p.texto);
+}
+
+/** Formato gravado no banco (alerta_se em snake_case). */
+export function perguntasParaBanco(perguntas: PerguntaPesquisa[]): Record<string, string>[] {
+    return perguntas.map((p) => ({
+        id: p.id,
+        texto: p.texto,
+        tipo: p.tipo,
+        ...(p.tipo === "sim_nao" && p.alertaSe ? { alerta_se: p.alertaSe } : {}),
+    }));
+}
+
+export function mapMensagem(row: Record<string, unknown>): CirurgiaMensagem {
+    const respostas =
+        row.respostas && typeof row.respostas === "object" && !Array.isArray(row.respostas)
+            ? (row.respostas as Record<string, string | number>)
+            : null;
+    return {
+        id: String(row.id),
+        cirurgiaId: String(row.cirurgia_id ?? ""),
+        base: (row.base as ReguaBase) ?? "cirurgia",
+        dias: Number(row.dias ?? 0),
+        titulo: String(row.titulo ?? ""),
+        texto: String(row.texto ?? ""),
+        anexoUrl: String(row.anexo_url ?? ""),
+        acao: (row.acao as ReguaAcao) ?? "nenhuma",
+        linkUrl: String(row.link_url ?? ""),
+        perguntas: mapPerguntas(row.perguntas),
+        enviadaEm: String(row.enviada_em ?? ""),
+        resposta: row.resposta ? String(row.resposta) : null,
+        respostas,
+        respondidaEm: row.respondida_em ? String(row.respondida_em) : null,
+        pediuImpresso: row.pediu_impresso === true,
+        alerta: row.alerta === true,
+    };
+}
+
+export function mapConteudo(row: Record<string, unknown>): ConteudoCirurgia {
+    const tipo = row.tipo === "pdf" || row.tipo === "link" ? row.tipo : "video";
+    return {
+        id: String(row.id),
+        tipo,
+        titulo: String(row.titulo ?? ""),
+        descricao: String(row.descricao ?? ""),
+        url: String(row.url ?? ""),
+        procedimento: String(row.procedimento ?? ""),
+        ativo: row.ativo !== false,
+        ordem: Number(row.ordem ?? 0),
+    };
+}
+
+/** Mensagem que espera uma ação do paciente e ainda não foi respondida. */
+export function mensagemPendente(m: CirurgiaMensagem): boolean {
+    return m.acao !== "nenhuma" && !m.respondidaEm;
+}
+
+/** Conteúdo sem procedimento vale para todas; com procedimento, só se o nome da cirurgia o contém. */
+export function conteudoServePara(c: ConteudoCirurgia, procedimento: string): boolean {
+    const filtro = c.procedimento.trim().toLowerCase();
+    return !filtro || procedimento.toLowerCase().includes(filtro);
+}
+
 /** Status em que a cirurgia ainda é acompanhada no app do paciente. */
 export const CIRURGIA_EM_ANDAMENTO: CirurgiaStatus[] = ["indicada", "agendada", "realizada", "alta"];
 
@@ -105,6 +189,48 @@ export const cirurgiaService = {
             p_resposta: resposta,
         });
         if (error) throw new Error(error.message);
+    },
+
+    /** Mensagens da régua já recebidas (mais recentes primeiro). Banco sem a 040 = lista vazia. */
+    async mensagens(cirurgiaId: string): Promise<CirurgiaMensagem[]> {
+        const { data, error } = await supabase
+            .from("mp_cirurgia_mensagens")
+            .select("*")
+            .eq("cirurgia_id", cirurgiaId)
+            .order("enviada_em", { ascending: false });
+        if (error) return [];
+        return (data ?? []).map(mapMensagem);
+    },
+
+    /**
+     * Responde uma mensagem da régua. Devolve true quando a pesquisa acendeu alerta
+     * (o app então orienta o paciente a procurar atendimento).
+     */
+    async responderMensagem(
+        mensagemId: string,
+        resposta: string,
+        respostas?: Record<string, string | number>
+    ): Promise<boolean> {
+        const { data, error } = await supabase.rpc("mp_responder_mensagem_cirurgia", {
+            p_mensagem_id: mensagemId,
+            p_resposta: resposta,
+            p_respostas: respostas ?? null,
+        });
+        if (error) throw new Error(error.message);
+        return data === true;
+    },
+
+    /** Vídeos, PDFs e links da clínica para esta cirurgia. */
+    async conteudos(cirurgia: CirurgiaMp): Promise<ConteudoCirurgia[]> {
+        const { data, error } = await supabase
+            .from("mp_cirurgia_conteudos")
+            .select("*")
+            .eq("parceiro_id", cirurgia.parceiroId)
+            .eq("ativo", true)
+            .order("ordem")
+            .order("created_at");
+        if (error) return [];
+        return (data ?? []).map(mapConteudo).filter((c) => conteudoServePara(c, cirurgia.procedimento));
     },
 
     /** Mensagem de boas-vindas configurada pela clínica, já com as variáveis trocadas. */

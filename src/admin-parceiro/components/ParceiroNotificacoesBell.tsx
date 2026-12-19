@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, Activity, Calendar, FlaskConical, Sparkles, CheckCheck, Scissors } from "lucide-react";
+import { Bell, Activity, Calendar, FlaskConical, Sparkles, CheckCheck, Scissors, AlertTriangle } from "lucide-react";
 import clsx from "clsx";
 import {
     Sheet,
@@ -70,6 +70,7 @@ export function ParceiroNotificacoesBell({ parceiroId }: { parceiroId: string | 
     }, [parceiroId, recarregar]);
 
     const naoLidas = lista.filter((n) => !n.lida).length;
+    const urgentes = lista.filter((n) => !n.lida && n.urgente).length;
 
     async function handleClick(n: ParceiroNotificacao) {
         await notificacoesParceiroService.marcarLida(n.id);
@@ -91,7 +92,12 @@ export function ParceiroNotificacoesBell({ parceiroId }: { parceiroId: string | 
             >
                 <Bell className="h-5 w-5" />
                 {naoLidas > 0 && (
-                    <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 flex items-center justify-center bg-rose-500 text-white text-[10px] font-bold rounded-full">
+                    <span
+                        className={clsx(
+                            "absolute top-1 right-1 min-w-[18px] h-[18px] px-1 flex items-center justify-center bg-rose-500 text-white text-[10px] font-bold rounded-full",
+                            urgentes > 0 && "animate-pulse ring-2 ring-rose-300"
+                        )}
+                    >
                         {naoLidas > 9 ? "9+" : naoLidas}
                     </span>
                 )}
@@ -133,7 +139,7 @@ export function ParceiroNotificacoesBell({ parceiroId }: { parceiroId: string | 
                             </p>
                         ) : (
                             lista.map((n) => {
-                                const Icon = ICONES[n.tipo] ?? Sparkles;
+                                const Icon = n.urgente ? AlertTriangle : (ICONES[n.tipo] ?? Sparkles);
                                 return (
                                     <button
                                         key={n.id}
@@ -141,15 +147,17 @@ export function ParceiroNotificacoesBell({ parceiroId }: { parceiroId: string | 
                                         onClick={() => handleClick(n)}
                                         className={clsx(
                                             "w-full text-left p-3 rounded-2xl border transition flex gap-3",
-                                            n.lida
-                                                ? "bg-white border-[#e6efe9] opacity-80"
-                                                : "bg-[#f8fcfb] border-[#c2e1d4] shadow-sm"
+                                            n.urgente && !n.lida
+                                                ? "bg-rose-50 border-rose-300 shadow-sm"
+                                                : n.lida
+                                                  ? "bg-white border-[#e6efe9] opacity-80"
+                                                  : "bg-[#f8fcfb] border-[#c2e1d4] shadow-sm"
                                         )}
                                     >
                                         <div
                                             className={clsx(
                                                 "shrink-0 p-2.5 rounded-xl h-fit",
-                                                CORES[n.tipo] ?? CORES.sistema
+                                                n.urgente ? "bg-rose-100 text-rose-700" : (CORES[n.tipo] ?? CORES.sistema)
                                             )}
                                         >
                                             <Icon className="h-4 w-4" />

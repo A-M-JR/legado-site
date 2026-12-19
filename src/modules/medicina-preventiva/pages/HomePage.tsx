@@ -20,7 +20,12 @@ import { examesService } from "../services/examesService";
 import { receitasService } from "../services/receitasService";
 import { campanhasService, type CampanhaPaciente } from "../services/campanhasService";
 import { getNomePaciente } from "../services/mpScope";
-import { cirurgiaService, CIRURGIA_STATUS_LABEL, etapasPendentes } from "../services/cirurgiaService";
+import {
+    cirurgiaService,
+    CIRURGIA_STATUS_LABEL,
+    etapasPendentes,
+    mensagemPendente,
+} from "../services/cirurgiaService";
 import { fmtDataHora, fmtDiaSemana, fmtHora, rotuloRelativo } from "../lib/datas";
 import type { CirurgiaMp, ConsultaMp, EtapaCirurgia, ExameMp, RotinaItem } from "../types";
 import { linkExterno } from "@/lib/abrirLink";
@@ -42,6 +47,7 @@ export default function MpHomePage() {
     const [campanhas, setCampanhas] = useState<CampanhaPaciente[]>([]);
     const [cirurgia, setCirurgia] = useState<CirurgiaMp | null>(null);
     const [etapasCirurgia, setEtapasCirurgia] = useState<EtapaCirurgia[]>([]);
+    const [mensagensCirurgiaPendentes, setMensagensCirurgiaPendentes] = useState(0);
 
     useEffect(() => {
         getNomePaciente().then(setNome);
@@ -58,7 +64,10 @@ export default function MpHomePage() {
             .atual()
             .then(async (c) => {
                 setCirurgia(c);
-                if (c) setEtapasCirurgia(await cirurgiaService.etapas(c.id));
+                if (!c) return;
+                setEtapasCirurgia(await cirurgiaService.etapas(c.id));
+                const msgs = await cirurgiaService.mensagens(c.id);
+                setMensagensCirurgiaPendentes(msgs.filter(mensagemPendente).length);
             })
             .catch(() => undefined);
     }, []);
@@ -172,7 +181,14 @@ export default function MpHomePage() {
                                     ? `${fmtDataHora(cirurgia.dataCirurgia)}${cirurgia.hospital ? ` · ${cirurgia.hospital}` : ""}`
                                     : "Data a definir"}
                             </p>
-                            {etapasCirurgia.length > 0 && (
+                            {mensagensCirurgiaPendentes > 0 && (
+                                <p className="text-sm font-semibold mt-2 text-[#5ba58c]">
+                                    {mensagensCirurgiaPendentes === 1
+                                        ? "1 mensagem da clínica para responder"
+                                        : `${mensagensCirurgiaPendentes} mensagens da clínica para responder`}
+                                </p>
+                            )}
+                            {etapasCirurgia.length > 0 && (cirurgia.status === "indicada" || cirurgia.status === "agendada") && (
                                 <p
                                     className={`text-sm font-semibold mt-2 ${
                                         pendentesCirurgia ? "text-amber-700" : "text-emerald-700"

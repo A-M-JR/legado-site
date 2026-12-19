@@ -14,6 +14,7 @@ function mapCatalogo(row: Record<string, unknown>): SintomaCatalogo {
         descricao: String(row.descricao ?? ""),
         categoria: String(row.categoria ?? ""),
         gravidadePadrao: (row.gravidade_padrao as SintomaCatalogo["gravidadePadrao"]) ?? "media",
+        alarme: row.alarme === true,
         ativo: row.ativo !== false,
         ordem: Number(row.ordem ?? 0),
     };
@@ -88,6 +89,7 @@ export const catalogoSintomasService = {
         categoria: string;
         gravidadePadrao: SintomaCatalogo["gravidadePadrao"];
         descricao: string;
+        alarme?: boolean;
     }): Promise<void> {
         const scope = await getParceiroScope();
         if (!scope?.parceiroId) throw new Error("Parceiro não identificado.");
@@ -98,6 +100,7 @@ export const catalogoSintomasService = {
             categoria: input.categoria,
             gravidade_padrao: input.gravidadePadrao,
             descricao: input.descricao,
+            alarme: input.alarme ?? false,
         });
 
         if (error) {
@@ -116,6 +119,7 @@ export const catalogoSintomasService = {
         if (input.descricao !== undefined) payload.descricao = input.descricao;
         if (input.gravidadePadrao !== undefined) payload.gravidade_padrao = input.gravidadePadrao;
         if (input.ativo !== undefined) payload.ativo = input.ativo;
+        if (input.alarme !== undefined) payload.alarme = input.alarme;
         if (input.ordem !== undefined) payload.ordem = input.ordem;
 
         const { error } = await supabase

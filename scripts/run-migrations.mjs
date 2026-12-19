@@ -70,6 +70,7 @@ const PENDING = [
     "037_fechar_parceiros_contratos.sql",
     "038_usuarios_app_bloquear_escalonamento.sql",
     "039_mp_cirurgia.sql",
+    "040_mp_cirurgia_regua.sql",
 ];
 
 async function ensureTracking(client) {

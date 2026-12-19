@@ -1,6 +1,6 @@
 import { supabase } from "@/lib/supabaseClient";
 import { usuarioAtual } from "@/lib/sessao";
-import type { Unidade } from "../types";
+import type { ContatoCanal, ContatoClinica, Unidade } from "../types";
 
 export type MpScope = {
     titularId: string | null;
@@ -244,5 +244,47 @@ export async function getMarcaClinica(): Promise<MarcaClinica | null> {
     return {
         nome: String(data.nome ?? ""),
         logoUrl: data.logo_url ? String(data.logo_url) : null,
+    };
+}
+
+export const ALARME_MENSAGEM_PADRAO =
+    "Esse sintoma precisa de avaliação rápida. Procure o pronto-atendimento mais próximo ou ligue 192 (SAMU). A equipe da clínica já foi avisada.";
+
+/** Só dígitos; número sem DDI ganha o 55. */
+export function numeroWhatsapp(numero: string): string {
+    const digitos = numero.replace(/\D/g, "");
+    if (!digitos) return "";
+    return digitos.length <= 11 ? `55${digitos}` : digitos;
+}
+
+export function linkTelefone(numero: string): string {
+    const digitos = numero.replace(/\D/g, "");
+    return digitos ? `tel:${digitos}` : "";
+}
+
+/**
+ * Como o paciente fala com a clínica: canal escolhido pela clínica (WhatsApp, telefone ou ambos),
+ * números da unidade do paciente, site e a orientação de sinal de alarme.
+ */
+export async function getContatoClinica(): Promise<ContatoClinica | null> {
+    const scope = await getMpScope();
+    if (!scope?.parceiroId) return null;
+
+    const [unidade, { data: cfg }, { data: parceiro }] = await Promise.all([
+        getUnidadeDoPaciente(),
+        // "*": banco sem a migration 040 ainda responde (sem as colunas novas).
+        supabase.from("mp_parceiro_config").select("*").eq("parceiro_id", scope.parceiroId).maybeSingle(),
+        supabase.from("parceiros").select("nome").eq("id", scope.parceiroId).maybeSingle(),
+    ]);
+
+    const canal = (cfg?.contato_canal as ContatoCanal | undefined) ?? "whatsapp";
+    return {
+        canal: canal === "telefone" || canal === "ambos" ? canal : "whatsapp",
+        telefone: unidade?.telefone ?? "",
+        whatsapp: unidade?.whatsappNumero ?? "",
+        siteUrl: String(cfg?.site_url ?? ""),
+        alarmeMensagem: String(cfg?.alarme_mensagem ?? "") || ALARME_MENSAGEM_PADRAO,
+        nomeClinica: String(parceiro?.nome ?? ""),
+        nomeUnidade: unidade?.nome ?? "",
     };
 }

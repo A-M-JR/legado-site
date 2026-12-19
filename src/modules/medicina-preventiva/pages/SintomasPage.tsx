@@ -17,10 +17,12 @@ import { abrirQuandoPronto } from "@/lib/abrirLink";
 import { MiCard } from "@/modules/melhor-idade/components/MiCard";
 import { MiPageHeader } from "@/modules/melhor-idade/components/MiPageHeader";
 import { sintomasService } from "../services/sintomasService";
-import { getMpScope, tipoDoParceiro } from "../services/mpScope";
+import { getContatoClinica, getMpScope, tipoDoParceiro } from "../services/mpScope";
+import { AlertaAlarme, BotoesContato } from "../components/ContatoClinica";
 import { MP_SINTOMAS_PASTA } from "../lib/storage";
 import { fmtDataHora } from "../lib/datas";
 import type {
+    ContatoClinica,
     RegistroSintoma,
     SintomaCatalogo,
     SintomaIntensidade,
@@ -56,13 +58,19 @@ export default function SintomasPage() {
     const [linkWhatsapp, setLinkWhatsapp] = useState<string | null>(null);
     // Plano vendido por funerária não tem clínica para avisar: o registro só fica guardado.
     const [temClinica, setTemClinica] = useState(true);
+    const [contato, setContato] = useState<ContatoClinica | null>(null);
 
     useEffect(() => {
         sintomasService.listCatalogo().then(setCatalogo);
         sintomasService.listRegistros().then(setHistorico);
         sintomasService.unidadeAtual().then(setUnidade);
         tipoDoParceiro().then((tipo) => setTemClinica(!!tipo && tipo !== "funeraria"));
+        getContatoClinica().then(setContato).catch(() => undefined);
     }, []);
+
+    // A clínica escolhe se o paciente fala com ela por WhatsApp, telefone ou ambos.
+    const usaWhatsapp = contato?.canal !== "telefone";
+    const usaTelefone = !!contato && contato.canal !== "whatsapp" && !!contato.telefone.replace(/\D/g, "");
 
     const numeroConfigurado = Boolean(unidade?.whatsappNumero?.replace(/\D/g, ""));
 
@@ -128,7 +136,7 @@ export default function SintomasPage() {
             });
 
             setUltimo(registro);
-            setLinkWhatsapp(await sintomasService.montarLinkWhatsapp(registro));
+            setLinkWhatsapp(usaWhatsapp ? await sintomasService.montarLinkWhatsapp(registro) : null);
             setHistorico(await sintomasService.listRegistros());
 
             setSelecionados([]);
@@ -137,7 +145,15 @@ export default function SintomasPage() {
             setFotoNome("");
             setIntensidade("media");
 
-            toast({ title: temClinica ? "Registro enviado para a clínica" : "Registro salvo" });
+            if (registro.alarme) window.scrollTo({ top: 0, behavior: "smooth" });
+            toast({
+                title: registro.alarme
+                    ? "Atenção: procure atendimento"
+                    : temClinica
+                      ? "Registro enviado para a clínica"
+                      : "Registro salvo",
+                variant: registro.alarme ? "destructive" : undefined,
+            });
         } catch (err) {
             toast({
                 title: "Erro ao salvar",
@@ -203,13 +219,25 @@ export default function SintomasPage() {
                 }
             />
 
+            {ultimo?.alarme && temClinica && <AlertaAlarme contato={contato} />}
+
             {ultimo && (
                 <MiCard variant="accent" className="p-5">
                     <div className="flex items-start gap-3">
                         <CheckCircle2 className="h-6 w-6 text-[#5ba58c] shrink-0" />
                         <div className="flex-1">
                             <p className="font-bold text-[#255f4f]">Registro salvo</p>
-                            {temClinica ? (
+                            {temClinica && !usaWhatsapp ? (
+                                <>
+                                    <p className="text-sm text-[#6b8c7d] mt-0.5">
+                                        A clínica já foi avisada pelo painel.
+                                        {usaTelefone ? " Se precisar falar com a equipe, ligue:" : ""}
+                                    </p>
+                                    {contato && (
+                                        <BotoesContato contato={contato} mostrarSite={false} className="mt-3" />
+                                    )}
+                                </>
+                            ) : temClinica ? (
                                 <>
                                     <p className="text-sm text-[#6b8c7d] mt-0.5">
                                         A clínica já foi avisada pelo painel. Se quiser, mande também no
@@ -346,7 +374,7 @@ export default function SintomasPage() {
                         {salvando ? "Salvando..." : temClinica ? "Salvar e avisar a clínica" : "Salvar"}
                     </Button>
 
-                    {temClinica && !numeroConfigurado && (
+                    {temClinica && usaWhatsapp && !numeroConfigurado && (
                         <p className="text-[11px] text-[#9db4aa] text-center">
                             O envio pelo WhatsApp fica disponível quando a clínica cadastrar o
                             número da unidade.
@@ -395,7 +423,7 @@ export default function SintomasPage() {
                                                     Ver foto
                                                 </button>
                                             )}
-                                            {temClinica && (
+                                            {temClinica && usaWhatsapp && (
                                                 <button
                                                     type="button"
                                                     onClick={() => reenviarWhatsapp(r)}

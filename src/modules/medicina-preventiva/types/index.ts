@@ -106,6 +106,8 @@ export interface SintomaCatalogo {
     descricao: string;
     categoria: string;
     gravidadePadrao: "baixa" | "media" | "alta";
+    /** Sinal de alarme: o paciente é orientado a procurar atendimento e a equipe recebe aviso urgente. */
+    alarme: boolean;
     ativo: boolean;
     ordem: number;
 }
@@ -128,6 +130,8 @@ export interface RegistroSintoma {
     fotoUrl?: string;
     status: SintomaStatus;
     whatsappEnviado: boolean;
+    /** Algum sintoma escolhido é sinal de alarme (decidido pelo banco). */
+    alarme: boolean;
     unidadeId?: string | null;
     criadoEm: string;
     pacienteNome?: string;
@@ -235,4 +239,76 @@ export interface FamiliaMensagem {
     mediaUrl?: string;
     mediaTipo?: "foto" | "video";
     criadoEm: string;
+}
+
+/** O que o paciente faz com a mensagem da régua da cirurgia. */
+export type ReguaAcao = "nenhuma" | "confirmar" | "impresso" | "alta" | "sintomas" | "pesquisa" | "link";
+
+export type ReguaBase = "cirurgia" | "alta";
+
+export interface PerguntaPesquisa {
+    id: string;
+    texto: string;
+    tipo: "sim_nao" | "nota" | "texto";
+    /** Resposta que acende alerta para a equipe (só sim/não). */
+    alertaSe?: "sim" | "nao";
+}
+
+/** Modelo da régua de mensagens (configurado pela clínica). */
+export interface ReguaModelo {
+    id: string;
+    base: ReguaBase;
+    dias: number;
+    hora: number;
+    titulo: string;
+    texto: string;
+    anexoUrl: string;
+    acao: ReguaAcao;
+    linkUrl: string;
+    perguntas: PerguntaPesquisa[];
+    ativo: boolean;
+}
+
+/** Mensagem da régua já enviada ao paciente. */
+export interface CirurgiaMensagem {
+    id: string;
+    cirurgiaId: string;
+    base: ReguaBase;
+    dias: number;
+    titulo: string;
+    texto: string;
+    anexoUrl: string;
+    acao: ReguaAcao;
+    linkUrl: string;
+    perguntas: PerguntaPesquisa[];
+    enviadaEm: string;
+    resposta: string | null;
+    respostas: Record<string, string | number> | null;
+    respondidaEm: string | null;
+    pediuImpresso: boolean;
+    alerta: boolean;
+}
+
+export interface ConteudoCirurgia {
+    id: string;
+    tipo: "video" | "pdf" | "link";
+    titulo: string;
+    descricao: string;
+    url: string;
+    procedimento: string;
+    ativo: boolean;
+    ordem: number;
+}
+
+export type ContatoCanal = "whatsapp" | "telefone" | "ambos";
+
+/** Como o paciente fala com a clínica (configurado pela clínica). */
+export interface ContatoClinica {
+    canal: ContatoCanal;
+    telefone: string;
+    whatsapp: string;
+    siteUrl: string;
+    alarmeMensagem: string;
+    nomeClinica: string;
+    nomeUnidade: string;
 }

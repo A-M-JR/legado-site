@@ -11,6 +11,10 @@ import {
     Loader2,
     Scissors,
     MessageSquareHeart,
+    PlayCircle,
+    FileText,
+    Link2,
+    Phone,
 } from "lucide-react";
 import clsx from "clsx";
 import { MiCard } from "@/modules/melhor-idade/components/MiCard";
@@ -20,10 +24,24 @@ import {
     cirurgiaService,
     CIRURGIA_STATUS_LABEL,
     etapasPendentes,
+    mensagemPendente,
 } from "../services/cirurgiaService";
-import { getNomePaciente } from "../services/mpScope";
+import { getContatoClinica, getNomePaciente } from "../services/mpScope";
+import { MensagemCirurgiaCard } from "../components/MensagemCirurgiaCard";
+import { AlertaAlarme, BotoesContato } from "../components/ContatoClinica";
 import { fmtDataHora, fmtDiaSemana, fmtHora, rotuloRelativo } from "../lib/datas";
-import type { CirurgiaMp, EtapaCirurgia } from "../types";
+import type {
+    CirurgiaMensagem,
+    CirurgiaMp,
+    ConteudoCirurgia,
+    ContatoClinica,
+    EtapaCirurgia,
+} from "../types";
+
+const ICONE_CONTEUDO = { video: PlayCircle, pdf: FileText, link: Link2 } as const;
+
+const ALERTA_PESQUISA =
+    "Algumas respostas precisam de atenção. A equipe da clínica já foi avisada e vai entrar em contato. Se piorar (dor forte, febre, sangramento, falta de ar), procure o pronto-atendimento ou ligue 192.";
 
 /** Atalho de cada tipo de etapa para a tela onde o paciente registra o que fez. */
 const ATALHOS: Partial<Record<EtapaCirurgia["tipo"], { label: string; path: string }>> = {
@@ -45,6 +63,10 @@ export default function CirurgiaPage() {
     const [etapas, setEtapas] = useState<EtapaCirurgia[]>([]);
     const [boasVindas, setBoasVindas] = useState("");
     const [respondendo, setRespondendo] = useState<string | null>(null);
+    const [mensagens, setMensagens] = useState<CirurgiaMensagem[]>([]);
+    const [conteudos, setConteudos] = useState<ConteudoCirurgia[]>([]);
+    const [contato, setContato] = useState<ContatoClinica | null>(null);
+    const [alertaPesquisa, setAlertaPesquisa] = useState(false);
 
     const carregar = useCallback(async () => {
         try {
@@ -56,6 +78,9 @@ export default function CirurgiaPage() {
                     getNomePaciente(),
                 ]);
                 setEtapas(lista);
+                cirurgiaService.mensagens(atual.id).then(setMensagens).catch(() => undefined);
+                cirurgiaService.conteudos(atual).then(setConteudos).catch(() => undefined);
+                getContatoClinica().then(setContato).catch(() => undefined);
                 cirurgiaService
                     .boasVindas(atual, nome)
                     .then(setBoasVindas)
@@ -112,6 +137,38 @@ export default function CirurgiaPage() {
         }
     }
 
+    async function responderMensagem(
+        m: CirurgiaMensagem,
+        resposta: string,
+        respostas?: Record<string, string | number>
+    ) {
+        try {
+            const alerta = await cirurgiaService.responderMensagem(m.id, resposta, respostas);
+            if (alerta) {
+                setAlertaPesquisa(true);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+            }
+            toast({
+                title: resposta === "impresso" ? "Pedido enviado" : "Resposta enviada",
+                description:
+                    resposta === "impresso"
+                        ? "A clínica vai separar a cópia impressa para você."
+                        : "A clínica já está sabendo.",
+            });
+            if (cirurgia) {
+                setMensagens(await cirurgiaService.mensagens(cirurgia.id));
+                // "Já estou em casa" muda o status da cirurgia.
+                if (resposta === "em_casa") setCirurgia(await cirurgiaService.atual());
+            }
+        } catch (err) {
+            toast({
+                title: "Não foi possível enviar",
+                description: err instanceof Error ? err.message : "Confira a internet e tente de novo.",
+                variant: "destructive",
+            });
+        }
+    }
+
     if (carregando) {
         return (
             <div className="py-20 flex justify-center">
@@ -138,6 +195,8 @@ export default function CirurgiaPage() {
     const pendentes = etapasPendentes(etapas).length;
     const feitas = etapas.length - pendentes;
     const preOperatorio = cirurgia.status === "indicada" || cirurgia.status === "agendada";
+    const mensagensPendentes = mensagens.filter(mensagemPendente);
+    const mensagensRespondidas = mensagens.filter((m) => !mensagemPendente(m));
 
     return (
         <div className="space-y-5 sm:space-y-6 pb-28">
@@ -146,6 +205,28 @@ export default function CirurgiaPage() {
                 title={cirurgia.procedimento || "Cirurgia"}
                 subtitle={CIRURGIA_STATUS_LABEL[cirurgia.status]}
             />
+
+            {alertaPesquisa && (
+                <AlertaAlarme contato={contato} titulo="Atenção à sua recuperação" mensagem={ALERTA_PESQUISA} />
+            )}
+
+            {mensagensPendentes.length > 0 && (
+                <section className="space-y-3">
+                    <h2 className="text-base sm:text-lg font-bold text-[#255f4f]">
+                        {mensagensPendentes.length === 1
+                            ? "1 mensagem da clínica para responder"
+                            : `${mensagensPendentes.length} mensagens da clínica para responder`}
+                    </h2>
+                    {mensagensPendentes.map((m) => (
+                        <MensagemCirurgiaCard
+                            key={m.id}
+                            mensagem={m}
+                            onResponder={responderMensagem}
+                            onRegistrarSintomas={() => navigate("/medicina-preventiva/sintomas")}
+                        />
+                    ))}
+                </section>
+            )}
 
             <MiCard variant="accent" className="p-5 sm:p-6">
                 <div className="flex items-start gap-4">
@@ -300,6 +381,63 @@ export default function CirurgiaPage() {
                         );
                     })}
                 </section>
+            )}
+
+            {conteudos.length > 0 && (
+                <section className="space-y-3">
+                    <div>
+                        <h2 className="text-base sm:text-lg font-bold text-[#255f4f]">Vídeos e orientações</h2>
+                        <p className="text-sm text-[#6b8c7d]">Material da clínica para você entender cada fase.</p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {conteudos.map((c) => {
+                            const Icone = ICONE_CONTEUDO[c.tipo];
+                            return (
+                                <a
+                                    key={c.id}
+                                    href={/^https?:\/\//i.test(c.url) ? c.url : `https://${c.url}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="flex items-start gap-3 rounded-2xl border border-[#e6efe9] bg-white p-4 shadow-sm hover:border-[#c2e1d4] transition"
+                                >
+                                    <div className="shrink-0 p-2.5 rounded-xl bg-[#e3f1eb] text-[#5ba58c]">
+                                        <Icone className="h-5 w-5" />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <p className="font-bold text-[#255f4f]">{c.titulo}</p>
+                                        {c.descricao && <p className="text-sm text-[#6b8c7d] mt-0.5">{c.descricao}</p>}
+                                    </div>
+                                </a>
+                            );
+                        })}
+                    </div>
+                </section>
+            )}
+
+            {mensagensRespondidas.length > 0 && (
+                <section className="space-y-3">
+                    <h2 className="text-base sm:text-lg font-bold text-[#255f4f]">Mensagens recebidas</h2>
+                    {mensagensRespondidas.map((m) => (
+                        <MensagemCirurgiaCard
+                            key={m.id}
+                            mensagem={m}
+                            onResponder={responderMensagem}
+                            onRegistrarSintomas={() => navigate("/medicina-preventiva/sintomas")}
+                        />
+                    ))}
+                </section>
+            )}
+
+            {contato && (contato.telefone || contato.whatsapp || contato.siteUrl) && (
+                <MiCard variant="soft" className="p-4 sm:p-5 space-y-3">
+                    <div className="flex items-center gap-2">
+                        <Phone className="h-5 w-5 text-[#5ba58c]" />
+                        <p className="font-bold text-[#255f4f]">
+                            Fale com {contato.nomeClinica ? `a ${contato.nomeClinica}` : "a clínica"}
+                        </p>
+                    </div>
+                    <BotoesContato contato={contato} />
+                </MiCard>
             )}
         </div>
     );

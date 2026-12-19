@@ -8,6 +8,8 @@ export type ParceiroNotificacao = {
     descricao: string;
     link?: string;
     lida: boolean;
+    /** Sinal de alarme ou resposta de atenção na pesquisa. */
+    urgente: boolean;
     criadoEm: string;
 };
 
@@ -19,6 +21,7 @@ function mapRow(row: Record<string, unknown>): ParceiroNotificacao {
         descricao: String(row.descricao ?? ""),
         link: row.link ? String(row.link) : undefined,
         lida: Boolean(row.lida),
+        urgente: row.urgente === true,
         criadoEm: String(row.created_at ?? ""),
     };
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -22,12 +22,20 @@ import {
     CircleDashed,
     ChevronDown,
     ChevronUp,
-    MessageSquareText,
+    AlertTriangle,
+    Clock,
+    Printer,
 } from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ReguaTab } from "./cirurgias/ReguaTab";
+import { ConteudosTab } from "./cirurgias/ConteudosTab";
+import { ConfigJornadaTab } from "./cirurgias/ConfigJornadaTab";
+import { MensagensPaciente } from "./cirurgias/MensagensPaciente";
 import { toast } from "@/hooks/use-toast";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
 import {
     cirurgiasParceiroService,
+    resumoMensagens,
     type CirurgiaComEtapas,
 } from "../services/cirurgiasParceiroService";
 import { listPacientes, type PacienteResumo } from "../services/parceiroScope";
@@ -59,6 +67,15 @@ const FORM_INICIAL = {
     status: "indicada" as CirurgiaStatus,
 };
 
+// Fora do componente: referência estável para as abas (usada em dependências de efeitos).
+function erro(err: unknown) {
+    toast({
+        title: "Erro",
+        description: err instanceof Error ? err.message : "Tente novamente.",
+        variant: "destructive",
+    });
+}
+
 function corEtapa(e: EtapaCirurgia): string {
     if (e.concluida) return "bg-emerald-50 text-emerald-700 border-emerald-200";
     if (e.resposta) return "bg-amber-50 text-amber-700 border-amber-200";
@@ -84,9 +101,6 @@ export default function CirurgiasPage() {
 
     const [novaEtapa, setNovaEtapa] = useState<Record<string, string>>({});
 
-    const [boasVindas, setBoasVindas] = useState("");
-    const [boasVindasAberto, setBoasVindasAberto] = useState(false);
-    const [salvandoBoasVindas, setSalvandoBoasVindas] = useState(false);
 
     const carregar = useCallback(async () => {
         setLoading(true);
@@ -107,7 +121,6 @@ export default function CirurgiasPage() {
         }
         listPacientes(parceiroId).then(setPacientes);
         unidadesService.list().then(setUnidades);
-        cirurgiasParceiroService.getBoasVindas().then(setBoasVindas);
     }, [parceiroId]);
 
     useEffect(() => {
@@ -125,14 +138,6 @@ export default function CirurgiasPage() {
             if (novo.has(id)) novo.delete(id);
             else novo.add(id);
             return novo;
-        });
-    }
-
-    function erro(err: unknown) {
-        toast({
-            title: "Erro",
-            description: err instanceof Error ? err.message : "Tente novamente.",
-            variant: "destructive",
         });
     }
 
@@ -278,25 +283,13 @@ export default function CirurgiasPage() {
         }
     }
 
-    async function salvarBoasVindas() {
-        setSalvandoBoasVindas(true);
-        try {
-            await cirurgiasParceiroService.salvarBoasVindas(boasVindas.trim());
-            toast({ title: "Mensagem salva", description: "Vale para as próximas cirurgias cadastradas." });
-        } catch (err) {
-            erro(err);
-        } finally {
-            setSalvandoBoasVindas(false);
-        }
-    }
-
     return (
         <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
                     <h1 className="text-2xl font-bold text-[#255f4f]">Cirurgias</h1>
                     <p className="text-sm text-[#6b8c7d]">
-                        Cadastre a indicação e acompanhe o que cada paciente já resolveu antes da cirurgia.
+                        Cadastre a indicação e acompanhe o paciente do pré-operatório até o pós: etapas, mensagens automáticas e respostas.
                     </p>
                 </div>
                 <Button onClick={abrirNova} className="bg-[#5ba58c] text-white">
@@ -304,42 +297,25 @@ export default function CirurgiasPage() {
                 </Button>
             </div>
 
-            <Card>
-                <CardHeader
-                    className="pb-3 cursor-pointer"
-                    onClick={() => setBoasVindasAberto((v) => !v)}
-                >
-                    <CardTitle className="text-base text-[#255f4f] flex items-center gap-2">
-                        <MessageSquareText className="h-4 w-4 text-[#5ba58c]" />
-                        Mensagem de boas-vindas
-                        <span className="ml-auto text-[#9db4aa]">
-                            {boasVindasAberto ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                        </span>
-                    </CardTitle>
-                </CardHeader>
-                {boasVindasAberto && (
-                    <CardContent className="space-y-3">
-                        <p className="text-xs text-[#6b8c7d]">
-                            Enviada no app do paciente assim que a cirurgia é cadastrada. Use{" "}
-                            <code>{"{paciente}"}</code>, <code>{"{clinica}"}</code> e{" "}
-                            <code>{"{procedimento}"}</code>.
-                        </p>
-                        <Textarea
-                            value={boasVindas}
-                            onChange={(e) => setBoasVindas(e.target.value)}
-                            rows={4}
-                        />
-                        <Button
-                            onClick={salvarBoasVindas}
-                            disabled={salvandoBoasVindas}
-                            className="bg-[#5ba58c] text-white"
-                        >
-                            {salvandoBoasVindas ? "Salvando..." : "Salvar mensagem"}
-                        </Button>
-                    </CardContent>
-                )}
-            </Card>
+            <Tabs defaultValue="pacientes" className="space-y-4">
+                <TabsList className="flex-wrap h-auto">
+                    <TabsTrigger value="pacientes">Pacientes</TabsTrigger>
+                    <TabsTrigger value="regua">Mensagens automáticas</TabsTrigger>
+                    <TabsTrigger value="conteudos">Vídeos e links</TabsTrigger>
+                    <TabsTrigger value="config">Configurações</TabsTrigger>
+                </TabsList>
 
+                <TabsContent value="regua">
+                    <ReguaTab erro={erro} />
+                </TabsContent>
+                <TabsContent value="conteudos">
+                    <ConteudosTab erro={erro} />
+                </TabsContent>
+                <TabsContent value="config">
+                    <ConfigJornadaTab erro={erro} />
+                </TabsContent>
+
+                <TabsContent value="pacientes" className="space-y-4">
             <div className="flex items-center gap-3">
                 <select
                     value={filtroStatus}
@@ -379,6 +355,7 @@ export default function CirurgiasPage() {
                         const feitas = c.etapas.filter((e) => e.concluida).length;
                         const total = c.etapas.length;
                         const aberta = abertas.has(c.id);
+                        const resumo = resumoMensagens(c.mensagens);
                         return (
                             <Card key={c.id}>
                                 <CardContent className="p-4 sm:p-5 space-y-3">
@@ -431,6 +408,29 @@ export default function CirurgiasPage() {
                                         </div>
                                     </div>
 
+                                    {(resumo.alertas > 0 || resumo.semResposta > 0 || resumo.impressos > 0) && (
+                                        <div className="flex flex-wrap gap-2 text-xs font-semibold">
+                                            {resumo.alertas > 0 && (
+                                                <span className="flex items-center gap-1 rounded-full bg-rose-100 text-rose-700 px-2 py-0.5">
+                                                    <AlertTriangle className="h-3.5 w-3.5" />
+                                                    {resumo.alertas} resposta(s) de atenção
+                                                </span>
+                                            )}
+                                            {resumo.semResposta > 0 && (
+                                                <span className="flex items-center gap-1 rounded-full bg-amber-100 text-amber-700 px-2 py-0.5">
+                                                    <Clock className="h-3.5 w-3.5" />
+                                                    {resumo.semResposta} mensagem(ns) sem confirmação
+                                                </span>
+                                            )}
+                                            {resumo.impressos > 0 && (
+                                                <span className="flex items-center gap-1 rounded-full bg-indigo-100 text-indigo-700 px-2 py-0.5">
+                                                    <Printer className="h-3.5 w-3.5" />
+                                                    Pediu orientações impressas
+                                                </span>
+                                            )}
+                                        </div>
+                                    )}
+
                                     <button
                                         type="button"
                                         onClick={() => alternar(c.id)}
@@ -441,7 +441,7 @@ export default function CirurgiasPage() {
                                                 Etapas: {feitas}/{total} concluídas
                                             </span>
                                             <span className="flex items-center gap-1 text-[#5ba58c]">
-                                                {aberta ? "Fechar" : "Ver etapas"}
+                                                {aberta ? "Fechar" : "Ver etapas e mensagens"}
                                                 {aberta ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                                             </span>
                                         </div>
@@ -534,6 +534,13 @@ export default function CirurgiasPage() {
                                                     <Plus className="h-4 w-4 mr-1" /> Adicionar
                                                 </Button>
                                             </div>
+
+                                            <div className="pt-3 space-y-2">
+                                                <p className="text-sm font-semibold text-[#255f4f]">
+                                                    Mensagens automáticas ({c.mensagens.length})
+                                                </p>
+                                                <MensagensPaciente mensagens={c.mensagens} />
+                                            </div>
                                         </div>
                                     )}
                                 </CardContent>
@@ -542,6 +549,8 @@ export default function CirurgiasPage() {
                     })}
                 </div>
             )}
+                </TabsContent>
+            </Tabs>
 
             <Dialog open={modalAberto} onOpenChange={setModalAberto}>
                 <DialogContent className="sm:max-w-[560px] max-h-[90vh] overflow-y-auto">

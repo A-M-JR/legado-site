@@ -36,6 +36,7 @@ const FORM_INICIAL = {
     categoria: "",
     descricao: "",
     gravidadePadrao: "media" as SintomaCatalogo["gravidadePadrao"],
+    alarme: false,
 };
 
 export default function CatalogoSintomasPage() {
@@ -70,6 +71,7 @@ export default function CatalogoSintomasPage() {
                 categoria: form.categoria.trim(),
                 descricao: form.descricao.trim(),
                 gravidadePadrao: form.gravidadePadrao,
+                alarme: form.alarme,
             });
             setForm(FORM_INICIAL);
             setModalAberto(false);
@@ -89,6 +91,19 @@ export default function CatalogoSintomasPage() {
     async function alternarAtivo(s: SintomaCatalogo) {
         try {
             await catalogoSintomasService.update(s.id, { ativo: !s.ativo });
+            carregar();
+        } catch (err) {
+            toast({
+                title: "Erro",
+                description: err instanceof Error ? err.message : "Tente novamente.",
+                variant: "destructive",
+            });
+        }
+    }
+
+    async function alternarAlarme(s: SintomaCatalogo) {
+        try {
+            await catalogoSintomasService.update(s.id, { alarme: !s.alarme });
             carregar();
         } catch (err) {
             toast({
@@ -138,7 +153,8 @@ export default function CatalogoSintomasPage() {
                 <div>
                     <h1 className="text-2xl font-bold text-[#255f4f]">Cadastro de sintomas</h1>
                     <p className="text-sm text-[#6b8c7d]">
-                        A lista que os pacientes desta clínica veem no app.
+                        A lista que os pacientes desta clínica veem no app. Sintomas marcados como
+                        sinal de alarme geram aviso urgente.
                     </p>
                 </div>
                 {podeEditar && (
@@ -187,6 +203,9 @@ export default function CatalogoSintomasPage() {
                                     <TableHead>Sintoma</TableHead>
                                     <TableHead>Categoria</TableHead>
                                     <TableHead>Gravidade</TableHead>
+                                    <TableHead title="O paciente é orientado a procurar atendimento e a equipe recebe aviso urgente">
+                                        Sinal de alarme
+                                    </TableHead>
                                     <TableHead>Visível no app</TableHead>
                                     {podeEditar && <TableHead className="text-right">Ações</TableHead>}
                                 </TableRow>
@@ -209,6 +228,14 @@ export default function CatalogoSintomasPage() {
                                             <TableCell>{s.categoria || "—"}</TableCell>
                                             <TableCell className={gravidade?.cor}>
                                                 {gravidade?.label}
+                                            </TableCell>
+                                            <TableCell>
+                                                <Switch
+                                                    checked={s.alarme}
+                                                    disabled={!podeEditar}
+                                                    onCheckedChange={() => alternarAlarme(s)}
+                                                    aria-label={`Sinal de alarme: ${s.nome}`}
+                                                />
                                             </TableCell>
                                             <TableCell>
                                                 <Switch
@@ -306,6 +333,18 @@ export default function CatalogoSintomasPage() {
                                 }
                             />
                         </div>
+
+                        <label className="flex items-start gap-3 rounded-lg border border-rose-100 bg-rose-50/60 p-3 cursor-pointer">
+                            <Switch
+                                checked={form.alarme}
+                                onCheckedChange={(v) => setForm((f) => ({ ...f, alarme: v }))}
+                            />
+                            <span className="text-xs text-[#4f665a]">
+                                <span className="block font-semibold text-rose-700">Sinal de alarme</span>
+                                O paciente vê na hora a orientação de procurar atendimento e a equipe
+                                recebe um aviso urgente. Use só com validação do médico responsável.
+                            </span>
+                        </label>
 
                         <div className="flex gap-2 pt-2">
                             <Button
